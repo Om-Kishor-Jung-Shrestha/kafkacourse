@@ -1,0 +1,58 @@
+# CI override for the E2E application stack on the Jenkins agent (c7i-flex.large: 2 vCPU, 4 GiB RAM + 4 GiB swap).
+#
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.ci.yml ./scripts/test.sh e2e      (what the Jenkinsfile does)
+#   docker compose -f docker-compose.yml -f docker-compose.ci.yml config --services   (what would start)
+#
+# What it changes versus the local stack — nothing else:
+#   1. Observability and developer dashboards move to the compose profile `full`. A plain `up` skips them; they only start with
+#      `--profile full`. Nothing that the application or the E2E suite needs depends on them.
+#   2. Memory caps on the heavy services, so one runaway container cannot take the whole agent (and Jenkins' own JVM) down.
+#   3. The Kafka JVM heap is capped (the default sizes it from host RAM).
+# The application services, ports, healthchecks and the E2E contract (frontend :80, Kong :8000) are untouched.
+# Memory caps are budgets chosen for 4 GiB (+4 GiB swap); they are UNVERIFIED on a real agent — raise them if a service is OOM-killed
+# (`docker inspect -f '{{.State.OOMKilled}}' <container>`).
+services:
+  # ── not needed for E2E → profile "full" ──────────────────────────────────────
+  prometheus:     { profiles: ["full"] }
+  loki:           { profiles: ["full"] }
+  alloy:          { profiles: ["full"] }
+  tempo:          { profiles: ["full"] }
+  grafana:        { profiles: ["full"] }
+  otel-collector: { profiles: ["full"] }
+  kafka-ui:       { profiles: ["full"] }
+  redisinsight:   { profiles: ["full"] }
+  bull-board:     { profiles: ["full"] }
+  dapr-dashboard: { profiles: ["full"] }
+  kafka-exporter: { profiles: ["full"] }
+  redis-exporter: { profiles: ["full"] }
+
+  # ── memory budget (total ≈ 3.5 GiB with all essential services up) ──────────────
+  kafka:
+    mem_limit: 640m
+    environment:
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx384m"
+  backend:
+    mem_limit: 1g            # Nest watch-mode compile + Prisma + BullMQ workers
+    environment:
+      WORKER_POOL_SIZE: "1"  # certificate-PDF worker threads: 1 is enough for the test load
+      LOG_PRETTY: "false"    # plain JSON logs: smaller Jenkins console, no pretty-printer CPU
+  frontend:
+    mem_limit: 896m          # Next.js DEV server
+    environment:
+      NODE_OPTIONS: "--max-old-space-size=640"
+  kong:
+    mem_limit: 320m
+  postgres:
+    mem_limit: 256m
+  pgbouncer:
+    mem_limit: 48m
+  redis:
+    mem_limit: 96m
+  backend-dapr:
+    mem_limit: 128m
+  dapr-placement:
+    mem_limit: 64m
+  frontend-nginx:
+    mem_limit: 48m
+  mailhog:
+    mem_limit: 64m           # kept: the backend sends mail through it

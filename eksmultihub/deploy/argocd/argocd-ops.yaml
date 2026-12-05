@@ -1,0 +1,23 @@
+# Argo CD's own UI at https://argocd.ops.__DOMAIN_NAME__ (same protections as the other operator UIs). Applied by scripts/argocd/bootstrap.sh
+# with kubectl (Argo CD does not manage itself). The server runs with `server.insecure=true` (set in infra/02-eks/helm.tf): TLS ends at CloudFront.
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata: { name: ops-basic-auth, namespace: argocd }
+plugin: basic-auth
+config: { hide_credentials: true }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ops-argocd
+  namespace: argocd
+  annotations:
+    konghq.com/plugins: ops-basic-auth
+    konghq.com/strip-path: "false"
+spec:
+  ingressClassName: kong
+  rules:
+    - host: "argocd.ops.__DOMAIN_NAME__"
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: argocd-server, port: { number: 80 } } } }

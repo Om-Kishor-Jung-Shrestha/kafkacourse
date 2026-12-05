@@ -1,13 +1,53 @@
-# Environment files - all directories
+
+# ==========================================
+# Environment files
+# ==========================================
+
 **/.env
 **/.env.*
 !**/.env.example
 !**/.env.*.example
 
+# ==========================================
+# Terraform - Ignore all Terraform files
+# ==========================================
+
+# Terraform source and configuration files
+**/*.tf
+**/*.tf.json
+**/*.tfvars
+**/*.tfvars.json
+**/*.hcl
+
+# Terraform working directories
+**/.terraform/
+**/.terraform.lock.hcl
+
+# Terraform state files
+**/*.tfstate
+**/*.tfstate.*
+**/terraform.tfstate
+**/terraform.tfstate.backup
+
+# Terraform plans
+**/*.tfplan
+**/tfplan
+**/plan.out
+
+# Terraform crash logs
+**/crash.log
+**/crash.*.log
+
+# ==========================================
 # Node dependencies
+# ==========================================
+
 **/node_modules/
 
+# ==========================================
 # Build outputs
+# ==========================================
+
 **/dist/
 **/build/
 **/coverage/
@@ -15,35 +55,63 @@
 **/.nuxt/
 **/.output/
 
+# ==========================================
 # Caches
+# ==========================================
+
 **/.cache/
 **/.turbo/
 **/.vite/
 
+# ==========================================
 # Logs
+# ==========================================
+
 **/*.log
 **/logs/
 
+# ==========================================
 # Temporary files
+# ==========================================
+
 **/tmp/
 **/temp/
 *.tmp
 
+# ==========================================
 # IDE
+# ==========================================
+
 .vscode/
 .idea/
 
+# ==========================================
 # OS
+# ==========================================
+
 .DS_Store
 Thumbs.db
 
+# ==========================================
 # Local databases
+# ==========================================
+
 *.sqlite
 *.sqlite3
 *.db
 
+# ==========================================
 # Certificates and private keys
+# ==========================================
+
 *.pem
 *.key
 *.p12
 *.pfx
+
+# Archive files
+*.zip
+*.tar
+*.tar.gz
+*.7z
+*.rar

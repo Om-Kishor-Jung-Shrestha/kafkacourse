@@ -1,0 +1,26 @@
+# Isolated infrastructure for the backend INTEGRATION suite — never shares data, ports or volumes with the dev stack.
+#   npm run test:infra:up      start (waits until healthy)
+#   npm run test:integration   run
+#   npm run test:infra:down    stop and discard everything
+name: multihub-test
+services:
+  postgres-test:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: multihub_test
+    ports: ["5434:5432"] # dev stack uses 5433
+    tmpfs: ["/var/lib/postgresql/data"] # RAM-backed: fast, and nothing survives `down`
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d multihub_test"]
+      interval: 2s
+      retries: 30
+  redis-test:
+    image: redis:7-alpine
+    command: redis-server --save "" --appendonly no
+    ports: ["6390:6379"] # dev stack uses 6380
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 30

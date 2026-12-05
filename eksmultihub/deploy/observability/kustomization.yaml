@@ -1,0 +1,5 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Observability + operator UIs for this environment. The domain token inside is replaced by scripts/argocd/set-domain.sh.
+resources:
+  - ../../k8s/observability/base

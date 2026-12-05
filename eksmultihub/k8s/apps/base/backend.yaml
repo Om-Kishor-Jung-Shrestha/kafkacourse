@@ -1,0 +1,94 @@
+# Backend (NestJS) + Dapr sidecar (injected by the Dapr control plane from the dapr.io/* annotations).
+# ONE replica: uploads live on a ReadWriteOnce gp3 volume (backend-storage.yaml). Image reference: ECR `multihub-backend`, pinned by
+# digest through the `images:` block in deploy/dev/kustomization.yaml (written by Jenkins, scripts/gitops/set-images.sh).
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  namespace: multihub-dev
+  labels: { app.kubernetes.io/name: backend, app.kubernetes.io/part-of: multihub }
+spec:
+  selector: { app.kubernetes.io/name: backend }
+  ports:
+    - { name: http, port: 3001, targetPort: http }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: multihub-dev
+  labels: { app.kubernetes.io/name: backend, app.kubernetes.io/part-of: multihub }
+spec:
+  revisionHistoryLimit: 5
+  progressDeadlineSeconds: 300 # a rollout that cannot become ready in 5 min is marked failed (the pipeline then rolls back)
+  replicas: 1
+  strategy: { type: Recreate } # RWO volume: the old pod must release it first
+  selector:
+    matchLabels: { app.kubernetes.io/name: backend }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: backend, app.kubernetes.io/part-of: multihub }
+      annotations:
+        dapr.io/enabled: "true"
+        dapr.io/app-id: multihub-backend
+        dapr.io/app-port: "3002"
+        dapr.io/http-port: "3500"
+        dapr.io/grpc-port: "50001"
+        dapr.io/enable-metrics: "true"
+        dapr.io/metrics-port: "9090"
+        dapr.io/sidecar-cpu-request: 50m
+        dapr.io/sidecar-cpu-limit: 300m
+        dapr.io/sidecar-memory-request: 64Mi
+        dapr.io/sidecar-memory-limit: 256Mi
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "3001"
+        prometheus.io/path: /metrics
+    spec:
+      serviceAccountName: multihub-backend
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference: { matchExpressions: [{ key: workload, operator: In, values: [application] }] }
+      containers:
+        - name: backend
+          image: ECR_REGISTRY/multihub-backend:placeholder # replaced by the kustomize `images:` entry in deploy/dev
+          ports:
+            - { name: http, containerPort: 3001 }
+            - { name: dapr-app, containerPort: 3002 }
+          envFrom:
+            - configMapRef: { name: multihub-backend-config }
+            - secretRef: { name: multihub-backend-env } # later source wins: AWS-provided values override the defaults above
+          resources:
+            requests: { cpu: 200m, memory: 384Mi }
+            limits: { cpu: "1", memory: 768Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          startupProbe:
+            httpGet: { path: /api/courses, port: http }
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: { path: /api/courses, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: { path: /api/courses, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 5
+          volumeMounts:
+            - { name: uploads, mountPath: /opt/application/uploads }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: uploads, persistentVolumeClaim: { claimName: backend-uploads } }
+        - { name: tmp, emptyDir: {} }

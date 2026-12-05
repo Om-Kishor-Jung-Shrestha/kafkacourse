@@ -1,0 +1,119 @@
+# Kong Ingress Controller objects (Layer 7 routing). The Kong gateway itself, its NLB Service and the ingress controller are installed by
+# Terraform (helm_release in namespace `kong`); this file only declares WHAT it routes. The public hostnames reach Kong through
+# CloudFront -> NLB (Layer 4) -> Kong. TLS terminates at CloudFront; the origin leg is HTTP (see docs/eks/KUBERNETES.md), so these
+# routes accept plain HTTP and must NOT redirect to HTTPS (CloudFront would loop).
+#   app.__DOMAIN_NAME__  -> frontend:3000
+#   api.__DOMAIN_NAME__  -> backend:3001   (/api, /uploads)   — /metrics and /dapr are deliberately NOT routed
+# The token __DOMAIN_NAME__ is replaced by scripts/argocd/set-domain.sh (committed once per environment).
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: multihub-cors
+  namespace: multihub-dev
+plugin: cors
+config:
+  origins:
+    - "https://app.__DOMAIN_NAME__"
+  methods: [GET, POST, PATCH, PUT, DELETE, OPTIONS]
+  headers: [Authorization, Content-Type, X-Idempotency-Key]
+  exposed_headers: [Authorization, Retry-After, X-RateLimit-Limit, X-RateLimit-Remaining]
+  credentials: true
+  max_age: 3600
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: multihub-cors-files
+  namespace: multihub-dev
+plugin: cors
+config:
+  origins:
+    - "https://app.__DOMAIN_NAME__"
+  methods: [GET, HEAD, OPTIONS]
+  headers: [Range, Content-Type]
+  exposed_headers: [Content-Length, Content-Range, Accept-Ranges, Content-Disposition]
+  max_age: 3600
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: multihub-rate-limit
+  namespace: multihub-dev
+plugin: rate-limiting
+config:
+  # Coarse per-client flood guard. The backend applies the strict per-endpoint limits (login, register, OTP, password, review writes).
+  # Kong sees the real client address only if Kong's real_ip settings trust the CloudFront hop — see k8s/kong/values.reference.yaml.
+  minute: 3000
+  policy: local
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata:
+  name: multihub-request-size
+  namespace: multihub-dev
+plugin: request-size-limiting
+config:
+  allowed_payload_size: 2100
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: multihub-frontend
+  namespace: multihub-dev
+  annotations:
+    konghq.com/strip-path: "false"
+spec:
+  ingressClassName: kong
+  rules:
+    - host: "app.__DOMAIN_NAME__"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: frontend, port: { number: 3000 } }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: multihub-backend-api
+  namespace: multihub-dev
+  annotations:
+    konghq.com/strip-path: "false"
+    konghq.com/plugins: multihub-cors,multihub-rate-limit,multihub-request-size
+spec:
+  ingressClassName: kong
+  rules:
+    - host: "api.__DOMAIN_NAME__"
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service: { name: backend, port: { number: 3001 } }
+          - path: /uploads
+            pathType: Prefix
+            backend:
+              service: { name: backend, port: { number: 3001 } }
+---
+# Authorised file endpoint (signed URLs, videos with HTTP Range): a LONGER prefix than /api so Kong picks it for these paths; no size/rate
+# plugins, and response buffering OFF so video streams and seeking is instant (same intent as the multihub-files route in kong.yml).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: multihub-backend-files
+  namespace: multihub-dev
+  annotations:
+    konghq.com/strip-path: "false"
+    konghq.com/response-buffering: "false"
+    konghq.com/plugins: multihub-cors-files
+spec:
+  ingressClassName: kong
+  rules:
+    - host: "api.__DOMAIN_NAME__"
+      http:
+        paths:
+          - path: /api/files
+            pathType: Prefix
+            backend:
+              service: { name: backend, port: { number: 3001 } }

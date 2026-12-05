@@ -1,0 +1,18 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: multihub-dev
+  namespace: argocd
+  labels: { app.kubernetes.io/part-of: multihub }
+  finalizers: [resources-finalizer.argocd.argoproj.io]
+spec:
+  project: multihub
+  source:
+    repoURL: __GIT_REPO_URL__
+    targetRevision: gitops/dev
+    path: deploy/dev
+  destination: { server: https://kubernetes.default.svc, namespace: multihub-dev }
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=false, ServerSideApply=true, PruneLast=true]
+    retry: { limit: 5, backoff: { duration: 10s, factor: 2, maxDuration: 3m } }

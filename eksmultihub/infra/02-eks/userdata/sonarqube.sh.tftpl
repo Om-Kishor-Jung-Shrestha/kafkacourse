@@ -1,0 +1,120 @@
+#!/bin/bash
+# SonarQube Community Build host bootstrap (Ubuntu 24.04): Docker Compose = sonarqube (pinned) + PostgreSQL 16, data on a separate EBS volume
+# mounted at /opt/sonarqube. The DB password is generated HERE at first boot and kept in /opt/sonarqube/.env (0600) — never in Terraform,
+# user data or outputs. The generated admin password and CI token are published to SSM Parameter Store (SecureString).
+set -euo pipefail
+exec > >(tee -a /var/log/multihub-bootstrap.log) 2>&1
+export DEBIAN_FRONTEND=noninteractive
+REGION="${region}"; SSM_PREFIX="${ssm_prefix}"; IMAGE_TAG="${image_tag}"
+DEVICE="/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_${data_vol_id}"
+
+apt-get update -y
+apt-get install -y ca-certificates curl gnupg unzip jq
+install -m 0755 -d /etc/apt/keyrings
+curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+. /etc/os-release
+echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $VERSION_CODENAME stable" > /etc/apt/sources.list.d/docker.list
+apt-get update -y
+apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
+systemctl enable --now docker
+cd /tmp && curl -fsSL https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip -o awscliv2.zip && unzip -q -o awscliv2.zip && ./aws/install --update && rm -rf aws awscliv2.zip
+
+# SonarQube's embedded Elasticsearch requirements
+sysctl -w vm.max_map_count=524288 fs.file-max=131072
+printf 'vm.max_map_count=524288\nfs.file-max=131072\n' > /etc/sysctl.d/99-sonarqube.conf
+
+echo "== data volume"
+for i in $(seq 1 60); do [ -e "$DEVICE" ] && break; sleep 5; done
+[ -e "$DEVICE" ] || { echo "data volume did not appear"; exit 1; }
+if ! blkid "$DEVICE" >/dev/null 2>&1; then mkfs.ext4 -L sonardata "$DEVICE"; fi
+mkdir -p /opt/sonarqube
+UUID=$(blkid -s UUID -o value "$DEVICE")
+grep -q "$UUID" /etc/fstab || echo "UUID=$UUID /opt/sonarqube ext4 defaults,nofail 0 2" >> /etc/fstab
+mount -a
+mkdir -p /opt/sonarqube/data /opt/sonarqube/extensions /opt/sonarqube/logs /opt/sonarqube/pgdata
+chown -R 1000:1000 /opt/sonarqube/data /opt/sonarqube/extensions /opt/sonarqube/logs
+chown -R 70:70 /opt/sonarqube/pgdata
+
+umask 077
+if [ ! -f /opt/sonarqube/.env ]; then
+  echo "POSTGRES_PASSWORD=$(head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32)" > /opt/sonarqube/.env
+fi
+umask 022
+
+cat > /opt/sonarqube/docker-compose.yml <<'EOC'
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sonar
+      POSTGRES_DB: sonar
+      POSTGRES_PASSWORD: $${POSTGRES_PASSWORD}
+    volumes:
+      - /opt/sonarqube/pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sonar -d sonar"]
+      interval: 10s
+      retries: 10
+  sonarqube:
+    image: sonarqube:__IMAGE_TAG__
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      SONAR_JDBC_URL: jdbc:postgresql://db:5432/sonar
+      SONAR_JDBC_USERNAME: sonar
+      SONAR_JDBC_PASSWORD: $${POSTGRES_PASSWORD}
+    ports:
+      - "9000:9000"
+    ulimits:
+      nofile: { soft: 131072, hard: 131072 }
+    volumes:
+      - /opt/sonarqube/data:/opt/sonarqube/data
+      - /opt/sonarqube/extensions:/opt/sonarqube/extensions
+      - /opt/sonarqube/logs:/opt/sonarqube/logs
+EOC
+sed -i "s|__IMAGE_TAG__|$IMAGE_TAG|" /opt/sonarqube/docker-compose.yml
+
+cat > /etc/systemd/system/sonarqube-compose.service <<'EOS'
+[Unit]
+Description=SonarQube Community Build (docker compose)
+After=docker.service opt-sonarqube.mount network-online.target
+Requires=docker.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/sonarqube
+ExecStart=/usr/bin/docker compose --env-file /opt/sonarqube/.env up -d
+ExecStop=/usr/bin/docker compose --env-file /opt/sonarqube/.env down
+[Install]
+WantedBy=multi-user.target
+EOS
+systemctl daemon-reload
+systemctl enable --now sonarqube-compose.service
+
+echo "== wait for SonarQube to be UP"
+for i in $(seq 1 90); do
+  if curl -fsS http://localhost:9000/api/system/status 2>/dev/null | grep -q '"status":"UP"'; then break; fi
+  sleep 10
+done
+
+put_ssm() { # name, file  (value goes through a 0600 file, never a command-line argument)
+  aws ssm put-parameter --region "$REGION" --name "$1" --type SecureString --overwrite --value "file://$2" >/dev/null
+}
+
+if [ ! -f /opt/sonarqube/.initialized ]; then
+  umask 077
+  NEWPASS="$(head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)A1!"
+  printf 'login=admin\npreviousPassword=admin\npassword=%s' "$NEWPASS" > /tmp/pw.form
+  curl -fsS -u admin:admin -X POST --data @/tmp/pw.form http://localhost:9000/api/users/change_password
+  printf '%s' "$NEWPASS" > /tmp/admin.pass
+  curl -fsS -u "admin:$NEWPASS" -X POST --data-urlencode "name=jenkins-ci" -d "type=GLOBAL_ANALYSIS_TOKEN" http://localhost:9000/api/user_tokens/generate | jq -r .token | tr -d '\n' > /tmp/ci.token
+  [ -s /tmp/ci.token ] || { echo "token generation failed"; exit 1; }
+  put_ssm "$SSM_PREFIX/sonarqube/admin-password" /tmp/admin.pass
+  put_ssm "$SSM_PREFIX/sonarqube/token" /tmp/ci.token
+  shred -u /tmp/pw.form /tmp/admin.pass /tmp/ci.token
+  touch /opt/sonarqube/.initialized
+  umask 022
+fi
+echo "== sonarqube bootstrap finished"

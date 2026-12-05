@@ -1,0 +1,31 @@
+server:
+  http_listen_port: 3200
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        grpc: { endpoint: 0.0.0.0:4317 }
+        http: { endpoint: 0.0.0.0:4318 }
+compactor:
+  compaction:
+    block_retention: 72h
+storage:
+  trace:
+    backend: local
+    wal: { path: /var/tempo/wal }
+    local: { path: /var/tempo/blocks }
+
+# Tempo derives RED metrics + a service graph from the traces and remote-writes them to Prometheus
+# (Grafana -> Explore -> Tempo -> "Service graph", and Prometheus series traces_spanmetrics_* / traces_service_graph_*).
+metrics_generator:
+  registry:
+    external_labels: { source: tempo }
+  storage:
+    path: /var/tempo/generator/wal
+    remote_write:
+      - url: http://prometheus.monitoring.svc.cluster.local:9090/api/v1/write
+        send_exemplars: true
+overrides:
+  defaults:
+    metrics_generator:
+      processors: [service-graphs, span-metrics]

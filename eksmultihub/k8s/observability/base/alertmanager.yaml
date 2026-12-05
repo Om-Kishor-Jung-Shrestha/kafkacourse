@@ -1,0 +1,68 @@
+# Alertmanager: groups, de-duplicates and emails Prometheus alerts. The CONFIG (with the Gmail app password) lives in Secret
+# `alertmanager-config`, created by scripts/k8s/bootstrap-secrets.sh (no-op placeholder) and filled in by scripts/k8s/configure-alerting.sh.
+# Nothing secret is in Git. Silences/notification state are kept in an emptyDir (lost on pod restart — acceptable for a lab).
+apiVersion: v1
+kind: Service
+metadata:
+  name: alertmanager
+  namespace: monitoring
+  labels: { app.kubernetes.io/name: alertmanager, app.kubernetes.io/part-of: multihub }
+spec:
+  selector: { app.kubernetes.io/name: alertmanager }
+  ports:
+    - { name: http, port: 9093, targetPort: http }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alertmanager
+  namespace: monitoring
+  labels: { app.kubernetes.io/name: alertmanager, app.kubernetes.io/part-of: multihub }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app.kubernetes.io/name: alertmanager }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: alertmanager, app.kubernetes.io/part-of: multihub }
+    spec:
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+        seccompProfile: { type: RuntimeDefault }
+      tolerations:
+        - { key: workload, operator: Equal, value: infra-data, effect: NoSchedule }
+      containers:
+        - name: alertmanager
+          image: prom/alertmanager:v0.27.0
+          args:
+            - --config.file=/etc/alertmanager/alertmanager.yml
+            - --storage.path=/alertmanager
+            - --web.external-url=https://alertmanager.ops.__DOMAIN_NAME__
+            - --cluster.listen-address=
+          ports:
+            - { name: http, containerPort: 9093 }
+          resources:
+            requests: { cpu: 20m, memory: 48Mi }
+            limits: { cpu: 200m, memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          readinessProbe:
+            httpGet: { path: /-/ready, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /-/healthy, port: http }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          volumeMounts:
+            - { name: config, mountPath: /etc/alertmanager, readOnly: true }
+            - { name: data, mountPath: /alertmanager }
+      volumes:
+        - { name: config, secret: { secretName: alertmanager-config } }
+        - { name: data, emptyDir: {} }

@@ -1,0 +1,10 @@
+export { AppChrome } from './components/app-chrome';
+export { DashboardShell } from './components/dashboard-shell';
+export { DashboardSidebar } from './components/dashboard-sidebar';
+export { SiteFooter } from './components/site-footer';
+export { SiteHeader } from './components/site-header';
+export { DASHBOARD_PREFIXES, isDashboardPath } from './utils/dashboard-paths';
+export { isMenuItemActive, menuFor, type MenuGroup, type MenuItem } from './utils/dashboard-menu';
+export { useGetSearchSuggestionsQuery } from './api/navigation-api';
+export { useHeaderMenu } from './hooks/use-header-menu';
+export type { HeaderMenuId } from './types/navigation.types';

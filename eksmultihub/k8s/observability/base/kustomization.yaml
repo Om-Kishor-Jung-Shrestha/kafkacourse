@@ -1,0 +1,47 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Observability + operator UIs. Namespace `monitoring` is declared in k8s/platform/00-namespaces.yaml; `dapr-system` comes from Terraform.
+resources:
+  - prometheus.yaml
+  - alertmanager.yaml
+  - kube-state-metrics.yaml
+  - exporters.yaml
+  - loki.yaml
+  - alloy.yaml
+  - tempo.yaml
+  - otel-collector.yaml
+  - grafana.yaml
+  - kafka-ui.yaml
+  - redisinsight.yaml
+  - adminer.yaml
+  - ops-ingress.yaml
+configMapGenerator:
+  - name: prometheus-rules
+    namespace: monitoring
+    files: [platform.yml=config/alert-rules/platform.yml]
+  - name: prometheus-config
+    namespace: monitoring
+    files: [prometheus.yml=config/prometheus.yml]
+  - name: loki-config
+    namespace: monitoring
+    files: [loki.yaml=config/loki.yaml]
+  - name: tempo-config
+    namespace: monitoring
+    files: [tempo.yaml=config/tempo.yaml]
+  - name: otel-collector-config
+    namespace: monitoring
+    files: [config.yaml=config/otel-collector.yaml]
+  - name: alloy-config
+    namespace: monitoring
+    files: [config.alloy=config/config.alloy]
+  - name: grafana-datasources
+    namespace: monitoring
+    files: [datasources.yaml=config/grafana-datasources.yaml]
+  - name: grafana-dashboard-provider
+    namespace: monitoring
+    files: [dashboards.yaml=config/grafana-dashboards.yaml]
+  - name: grafana-dashboards
+    namespace: monitoring
+    files:
+      - config/dashboards/multihub-overview.json
+      - config/dashboards/multihub-events.json

@@ -1,0 +1,11 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: multihub-dev
+resources:
+  - config.yaml
+  - backend-storage.yaml
+  - dapr-components.yaml
+  - migrate-job.yaml
+  - backend.yaml
+  - frontend.yaml
+  - kong-routes.yaml

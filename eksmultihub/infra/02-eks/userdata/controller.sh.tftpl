@@ -1,0 +1,100 @@
+#!/bin/bash
+# Jenkins CONTROLLER bootstrap (Ubuntu 24.04, 2 GiB RAM). Executors = 0 (set in JCasC): builds run on the agent.
+# JENKINS_HOME lives on a separate EBS volume. Secrets are generated here and published to SSM (SecureString); none are in Terraform.
+set -euo pipefail
+exec > >(tee -a /var/log/multihub-bootstrap.log) 2>&1
+export DEBIAN_FRONTEND=noninteractive
+REGION="${region}"; SSM_PREFIX="${ssm_prefix}"
+DEVICE="/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_${home_vol_id}"
+
+# 2 GiB host: a small swap file keeps plugin installation from being OOM-killed
+if [ ! -f /swapfile ]; then fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile && echo '/swapfile none swap sw 0 0' >> /etc/fstab; fi
+
+apt-get update -y
+apt-get install -y ca-certificates curl gnupg unzip git jq openjdk-21-jre-headless fontconfig
+cd /tmp && curl -fsSL https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip -o awscliv2.zip && unzip -q -o awscliv2.zip && ./aws/install --update && rm -rf aws awscliv2.zip
+
+echo "== JENKINS_HOME volume"
+for i in $(seq 1 60); do [ -e "$DEVICE" ] && break; sleep 5; done
+[ -e "$DEVICE" ] || { echo "home volume did not appear"; exit 1; }
+if ! blkid "$DEVICE" >/dev/null 2>&1; then mkfs.ext4 -L jenkinshome "$DEVICE"; fi
+mkdir -p /var/lib/jenkins
+UUID=$(blkid -s UUID -o value "$DEVICE")
+grep -q "$UUID" /etc/fstab || echo "UUID=$UUID /var/lib/jenkins ext4 defaults,nofail 0 2" >> /etc/fstab
+mount -a
+
+echo "== Jenkins LTS (official apt repository)"
+curl -fsSL https://pkg.jenkins.io/debian-stable/jenkins.io-2023.key -o /usr/share/keyrings/jenkins-keyring.asc
+echo "deb [signed-by=/usr/share/keyrings/jenkins-keyring.asc] https://pkg.jenkins.io/debian-stable binary/" > /etc/apt/sources.list.d/jenkins.list
+apt-get update -y
+apt-get install -y jenkins
+systemctl stop jenkins || true
+chown jenkins:jenkins /var/lib/jenkins
+
+install -d -o jenkins -g jenkins -m 700 /var/lib/jenkins/.ssh /var/lib/jenkins/casc
+if [ ! -f /var/lib/jenkins/.ssh/agent_ed25519 ]; then
+  sudo -u jenkins ssh-keygen -q -t ed25519 -N "" -C "jenkins-controller-to-agent" -f /var/lib/jenkins/.ssh/agent_ed25519
+fi
+aws ssm put-parameter --region "$REGION" --name "$SSM_PREFIX/jenkins/agent-ssh-pubkey" --type String --overwrite --value "file:///var/lib/jenkins/.ssh/agent_ed25519.pub" >/dev/null
+
+if [ ! -f /var/lib/jenkins/casc/.admin_password ]; then
+  umask 077
+  head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24 > /var/lib/jenkins/casc/.admin_password
+  chown jenkins:jenkins /var/lib/jenkins/casc/.admin_password
+  umask 022
+fi
+aws ssm put-parameter --region "$REGION" --name "$SSM_PREFIX/jenkins/admin-password" --type SecureString --overwrite --value "file:///var/lib/jenkins/casc/.admin_password" >/dev/null
+
+# Optional Git credentials (private repository): put them in SSM once, then restart Jenkins —
+#   aws ssm put-parameter --name /multihub/ci/git-username --type String --value <user>
+#   aws ssm put-parameter --name /multihub/ci/git-token --type SecureString --value <fine-grained read/write token>
+cat > /usr/local/sbin/refresh-git-credentials <<'EOR'
+#!/bin/bash
+set -u
+umask 077
+R=$(cat /etc/default/multihub-jenkins | sed -n 's/^AWS_REGION=//p')
+getp() { aws ssm get-parameter --region "$R" $3 --name "$1" --query Parameter.Value --output text 2>/dev/null | tr -d '\r\n' > "$2" || : > "$2"; }
+getp /multihub/ci/git-username /var/lib/jenkins/casc/.git_username ""
+getp /multihub/ci/git-token /var/lib/jenkins/casc/.git_token "--with-decryption"
+getp /multihub/ci/gmail-username /var/lib/jenkins/casc/.mail_user ""
+getp /multihub/ci/gmail-app-password /var/lib/jenkins/casc/.mail_password "--with-decryption"
+getp /multihub/ci/alert-email-to /var/lib/jenkins/casc/.alert_to ""
+chown jenkins:jenkins /var/lib/jenkins/casc/.git_username /var/lib/jenkins/casc/.git_token /var/lib/jenkins/casc/.mail_user /var/lib/jenkins/casc/.mail_password /var/lib/jenkins/casc/.alert_to
+EOR
+chmod 755 /usr/local/sbin/refresh-git-credentials
+cat > /var/lib/jenkins/casc/jenkins.yaml <<'EOY'
+${casc_yaml}
+EOY
+cat > /var/lib/jenkins/plugins.txt <<'EOP'
+${plugins_txt}
+EOP
+
+# Non-secret settings consumed by JCasC as $${VAR}
+cat > /etc/default/multihub-jenkins <<EOE
+AGENT_PRIVATE_IP=${agent_private_ip}
+SONAR_URL=${sonar_url}
+GIT_REPO_URL=${git_repo_url}
+ECR_REGISTRY=${ecr_registry}
+AWS_REGION=$REGION
+CLUSTER_NAME=${cluster_name}
+DOMAIN_NAME=${domain_name}
+JENKINS_PUBLIC_URL=http://${public_ip}:8080/
+EOE
+
+# (the env file must exist before the credentials refresh reads it)
+/usr/local/sbin/refresh-git-credentials
+
+echo "== plugins (jenkins-plugin-manager, pinned)"
+JPM=2.13.2
+curl -fsSLo /tmp/jpm.jar "https://github.com/jenkinsci/plugin-installation-manager-tool/releases/download/$JPM/jenkins-plugin-manager-$JPM.jar"
+sudo -u jenkins java -jar /tmp/jpm.jar --war /usr/share/java/jenkins.war --plugin-file /var/lib/jenkins/plugins.txt --plugin-download-directory /var/lib/jenkins/plugins
+
+mkdir -p /etc/systemd/system/jenkins.service.d
+cat > /etc/systemd/system/jenkins.service.d/override.conf <<'EOD'
+[Service]
+EnvironmentFile=/etc/default/multihub-jenkins
+Environment="JAVA_OPTS=-Xms256m -Xmx768m -Djava.awt.headless=true -Djenkins.install.runSetupWizard=false -Dcasc.jenkins.config=/var/lib/jenkins/casc/jenkins.yaml -Dhudson.model.ParametersAction.keepUndefinedParameters=false"
+EOD
+systemctl daemon-reload
+systemctl enable --now jenkins
+echo "== controller bootstrap finished"

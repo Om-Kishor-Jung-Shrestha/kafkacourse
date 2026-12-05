@@ -1,0 +1,6 @@
+# Copy to backend.hcl (git-ignored) — values come from `terraform output` of infra/00-state-bootstrap
+bucket         = "multihub-tfstate-REPLACE"
+key            = "multihub/01-edge/terraform.tfstate"
+region         = "ap-southeast-2"
+dynamodb_table = "multihub-tfstate-lock"
+encrypt        = true

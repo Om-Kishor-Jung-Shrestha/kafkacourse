@@ -1,0 +1,12 @@
+.next
+node_modules
+coverage
+reports
+package-lock.json
+tsconfig.tsbuildinfo
+*.md
+playwright-report
+test-results
+tests/e2e/node_modules
+tests/e2e/playwright-report
+tests/e2e/test-results

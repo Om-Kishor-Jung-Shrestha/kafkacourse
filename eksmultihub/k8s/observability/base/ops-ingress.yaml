@@ -1,0 +1,170 @@
+# Browser access to the operator UIs. Each tool gets https://<tool>.ops.<domain>  (CloudFront "ops" distribution -> NLB -> Kong).
+# Layers of protection: (1) CloudFront WAF allow-list of operator IPs (infra/01-edge), (2) Kong basic-auth below, (3) the tool's own login
+# where it has one (Grafana). `hide_credentials` removes the Basic header before the request reaches the tool, so Grafana never sees it.
+# The basic-auth credential Secret `ops-basic-auth` is created by scripts/k8s/bootstrap-secrets.sh (never committed).
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata: { name: ops-basic-auth, namespace: monitoring, labels: { app.kubernetes.io/part-of: multihub } }
+plugin: basic-auth
+config: { hide_credentials: true }
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongPlugin
+metadata: { name: ops-basic-auth, namespace: dapr-system, labels: { app.kubernetes.io/part-of: multihub } }
+plugin: basic-auth
+config: { hide_credentials: true }
+---
+apiVersion: configuration.konghq.com/v1
+kind: KongConsumer
+metadata:
+  name: ops-admin
+  namespace: monitoring
+  annotations: { kubernetes.io/ingress.class: kong }
+  labels: { app.kubernetes.io/part-of: multihub }
+username: ops-admin
+credentials: [ops-basic-auth]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ops-grafana
+  namespace: monitoring
+  labels: { app.kubernetes.io/part-of: multihub }
+  annotations:
+    konghq.com/plugins: ops-basic-auth
+    konghq.com/strip-path: "false"
+spec:
+  ingressClassName: kong
+  rules:
+    - host: "grafana.ops.__DOMAIN_NAME__"
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: grafana, port: { number: 3000 } } } }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ops-prometheus
+  namespace: monitoring
+  labels: { app.kubernetes.io/part-of: multihub }
+  annotations:
+    konghq.com/plugins: ops-basic-auth
+    konghq.com/strip-path: "false"
+spec:
+  ingressClassName: kong
+  rules:
+    - host: "prometheus.ops.__DOMAIN_NAME__"
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: prometheus, port: { number: 9090 } } } }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ops-kafka-ui
+  namespace: monitoring
+  labels: { app.kubernetes.io/part-of: multihub }
+  annotations:
+    konghq.com/plugins: ops-basic-auth
+    konghq.com/strip-path: "false"
+spec:
+  ingressClassName: kong
+  rules:
+    - host: "kafka-ui.ops.__DOMAIN_NAME__"
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: kafka-ui, port: { number: 8080 } } } }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ops-redis-insight
+  namespace: monitoring
+  labels: { app.kubernetes.io/part-of: multihub }
+  annotations:
+    konghq.com/plugins: ops-basic-auth
+    konghq.com/strip-path: "false"
+spec:
+  ingressClassName: kong
+  rules:
+    - host: "redis-insight.ops.__DOMAIN_NAME__"
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: redisinsight, port: { number: 5540 } } } }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ops-adminer
+  namespace: monitoring
+  labels: { app.kubernetes.io/part-of: multihub }
+  annotations:
+    konghq.com/plugins: ops-basic-auth
+    konghq.com/strip-path: "false"
+spec:
+  ingressClassName: kong
+  rules:
+    - host: "adminer.ops.__DOMAIN_NAME__"
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: adminer, port: { number: 8080 } } } }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ops-alloy
+  namespace: monitoring
+  labels: { app.kubernetes.io/part-of: multihub }
+  annotations:
+    konghq.com/plugins: ops-basic-auth
+    konghq.com/strip-path: "false"
+spec:
+  ingressClassName: kong
+  rules:
+    - host: "alloy.ops.__DOMAIN_NAME__"
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: alloy, port: { number: 12345 } } } }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ops-dapr
+  namespace: dapr-system
+  labels: { app.kubernetes.io/part-of: multihub }
+  annotations:
+    konghq.com/plugins: ops-basic-auth
+    konghq.com/strip-path: "false"
+spec:
+  ingressClassName: kong
+  rules:
+    - host: "dapr.ops.__DOMAIN_NAME__"
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: dapr-dashboard, port: { number: 8080 } } } }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ops-alertmanager
+  namespace: monitoring
+  labels: { app.kubernetes.io/part-of: multihub }
+  annotations:
+    konghq.com/plugins: ops-basic-auth
+    konghq.com/strip-path: "false"
+spec:
+  ingressClassName: kong
+  rules:
+    - host: "alertmanager.ops.__DOMAIN_NAME__"
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: alertmanager, port: { number: 9093 } } } }
+---
+# Kong's own metrics (requests, latency, upstream health) for the Prometheus `kong` job; global = applies to every route.
+apiVersion: configuration.konghq.com/v1
+kind: KongClusterPlugin
+metadata:
+  name: prometheus
+  annotations: { kubernetes.io/ingress.class: kong }
+  labels: { global: "true", app.kubernetes.io/part-of: multihub }
+plugin: prometheus

@@ -1,0 +1,453 @@
+{
+  "title": "MultiHub Events & Jobs",
+  "uid": "multihub-events",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "tags": [
+    "multihub",
+    "events",
+    "bullmq"
+  ],
+  "timezone": "browser",
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "Outbox \u2192 broker (producer side)",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "panels": []
+    },
+    {
+      "id": 2,
+      "title": "Outbox pending rows",
+      "type": "stat",
+      "gridPos": {
+        "h": 6,
+        "w": 4,
+        "x": 0,
+        "y": 1
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "multihub_outbox_pending",
+          "legendFormat": "pending",
+          "refId": "A"
+        }
+      ],
+      "description": "Rows not yet fully published. Should hover near 0; a growing value means the broker/sidecar is down or the relay is stuck."
+    },
+    {
+      "id": 3,
+      "title": "Oldest pending row (s)",
+      "type": "stat",
+      "gridPos": {
+        "h": 6,
+        "w": 4,
+        "x": 4,
+        "y": 1
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "multihub_outbox_oldest_pending_seconds",
+          "legendFormat": "age",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "description": "Publish latency under failure. Alert if > 60s."
+    },
+    {
+      "id": 4,
+      "title": "Published / s by topic",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 6,
+        "w": 16,
+        "x": 8,
+        "y": 1
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "sum by (topic) (rate(multihub_outbox_events_published_total[1m]))",
+          "legendFormat": "{{topic}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Publish failures / s (by transport)",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 7
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "sum by (topic, transport) (rate(multihub_outbox_publish_failures_total[5m]))",
+          "legendFormat": "{{topic}} \u2192 {{transport}}",
+          "refId": "A"
+        }
+      ],
+      "description": "Failures are retried with backoff; sustained failures end in dead-lettering."
+    },
+    {
+      "id": 6,
+      "title": "Dead-lettered (last 1h)",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 7
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "sum by (reason) (increase(multihub_outbox_dead_lettered_total[1h]))",
+          "legendFormat": "outbox: {{reason}}",
+          "refId": "A"
+        },
+        {
+          "expr": "sum by (topic) (increase(multihub_dead_letter_events_total[1h]))",
+          "legendFormat": "broker DLQ: {{topic}}",
+          "refId": "B"
+        }
+      ],
+      "description": "Anything > 0 needs a human: inspect the DeadLetterEvent table."
+    },
+    {
+      "id": 7,
+      "type": "row",
+      "title": "Consumers (Inbox / idempotency)",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 14
+      },
+      "panels": []
+    },
+    {
+      "id": 8,
+      "title": "Inbox outcomes / s",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 15
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "sum by (consumer, result) (rate(multihub_inbox_events_total[5m]))",
+          "legendFormat": "{{consumer}} {{result}}",
+          "refId": "A"
+        }
+      ],
+      "description": "'duplicate' = a redelivery that was safely ignored; 'failed' = handler error (event will be retried); 'busy' = another worker holds the lease."
+    },
+    {
+      "id": 9,
+      "title": "Event deliveries / s",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 15
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "sum by (topic, transport, status) (rate(multihub_event_deliveries_total[5m]))",
+          "legendFormat": "{{topic}} {{transport}} {{status}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "row",
+      "title": "Transports: Kafka & Redis Streams",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 22
+      },
+      "panels": []
+    },
+    {
+      "id": 11,
+      "title": "Kafka consumer-group lag",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 23
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "sum by (consumergroup, topic) (kafka_consumergroup_lag)",
+          "legendFormat": "{{consumergroup}} / {{topic}}",
+          "refId": "A"
+        }
+      ],
+      "description": "From kafka-exporter. Growing lag = consumers slower than producers."
+    },
+    {
+      "id": 12,
+      "title": "Redis streams: length & pending",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 23
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "redis_stream_length",
+          "legendFormat": "len {{stream}}",
+          "refId": "A"
+        },
+        {
+          "expr": "sum by (stream, group) (redis_stream_group_messages_pending)",
+          "legendFormat": "pending {{stream}}/{{group}}",
+          "refId": "B"
+        }
+      ],
+      "description": "From redis-exporter. Pending = delivered but not yet acknowledged (RETRY / slow consumer)."
+    },
+    {
+      "id": 13,
+      "title": "Dapr pub/sub ingress (sidecar \u2192 app)",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 30
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "sum by (topic, process_status) (rate(dapr_component_pubsub_ingress_count[1m]))",
+          "legendFormat": "{{topic}} {{process_status}}",
+          "refId": "A"
+        }
+      ],
+      "description": "process_status success / retry / drop as returned by the app's subscription callback."
+    },
+    {
+      "id": 14,
+      "title": "Dapr pub/sub egress (app \u2192 broker)",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 30
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "sum by (topic, success) (rate(dapr_component_pubsub_egress_count[1m]))",
+          "legendFormat": "{{topic}} ok={{success}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "type": "row",
+      "title": "BullMQ & worker threads",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 37
+      },
+      "panels": []
+    },
+    {
+      "id": 16,
+      "title": "BullMQ jobs by state",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 38
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "sum by (queue, state) (multihub_bullmq_jobs)",
+          "legendFormat": "{{queue}} {{state}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "title": "Job duration p95 (ms)",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 38
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, queue) (rate(multihub_bullmq_job_duration_ms_bucket[5m])))",
+          "legendFormat": "{{queue}} p95",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 18,
+      "title": "Job failures (1h)",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 0,
+        "y": 45
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "sum by (queue, final) (increase(multihub_bullmq_job_failures_total[1h]))",
+          "legendFormat": "{{queue}} final={{final}}",
+          "refId": "A"
+        }
+      ],
+      "description": "final=true means retries exhausted (job is in the failed set \u2014 see Bull Board)."
+    },
+    {
+      "id": 19,
+      "title": "Worker thread pool",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 8,
+        "y": 45
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "multihub_worker_pool_size",
+          "legendFormat": "threads",
+          "refId": "A"
+        },
+        {
+          "expr": "multihub_worker_pool_busy",
+          "legendFormat": "busy",
+          "refId": "B"
+        },
+        {
+          "expr": "multihub_worker_pool_queued",
+          "legendFormat": "queued tasks",
+          "refId": "C"
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "title": "CPU task p95 (ms) & failures",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 16,
+        "y": 45
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, task) (rate(multihub_worker_task_duration_ms_bucket[5m])))",
+          "legendFormat": "{{task}} p95",
+          "refId": "A"
+        },
+        {
+          "expr": "sum by (task, reason) (increase(multihub_worker_task_failures_total[1h]))",
+          "legendFormat": "fail {{task}} {{reason}}",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "title": "Main-thread event-loop lag p99 (ms)",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 6,
+        "w": 24,
+        "x": 0,
+        "y": 52
+      },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "multihub_event_loop_lag_p99_ms",
+          "legendFormat": "p99",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "description": "Should stay low while CPU work runs in worker threads; spikes mean something is blocking the HTTP/event thread."
+    }
+  ],
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": []
+  }
+}

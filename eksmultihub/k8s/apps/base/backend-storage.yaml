@@ -1,0 +1,17 @@
+# Uploaded files (STORAGE_PROVIDER=local): a 10 GiB gp3 volume mounted at /opt/application/uploads in the backend pod.
+# ReadWriteOnce = one node at a time, which is why the backend runs ONE replica by default (see k8s/apps/base/backend.yaml). Scaling the backend
+# beyond one replica needs shared storage (EFS) or the S3/Cloudinary provider first. Created by the platform tier so the CI agent's
+# namespace-scoped role never needs PersistentVolumeClaim permissions.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: backend-uploads
+  namespace: multihub-dev
+  labels: { app.kubernetes.io/name: backend, app.kubernetes.io/part-of: multihub }
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false # never delete uploaded files because a manifest changed
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: gp3
+  resources:
+    requests: { storage: 10Gi }

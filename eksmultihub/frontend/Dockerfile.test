@@ -1,0 +1,28 @@
+# Image for running the FRONTEND Jest suites (unit | integration | api | quality) in a container.
+FROM node:22-bookworm
+
+# Runs as the image's NON-ROOT `node` user, remapped to your UID/GID (scripts/test.sh passes HOST_UID/HOST_GID): files written into
+# bind-mounted report folders belong to you. No root-owned files in your checkout, no `fix-permissions`.
+ARG UID=1000
+ARG GID=1000
+RUN if [ "$UID" != "0" ] && { [ "$UID" != "1000" ] || [ "$GID" != "1000" ]; }; then \
+      groupmod -o -g "$GID" node && usermod -o -u "$UID" -g "$GID" node; \
+    fi
+
+WORKDIR /app
+RUN chown node:node /app
+USER node
+
+COPY --chown=node:node package*.json ./
+COPY --chown=node:node scripts ./scripts
+# `npm ci` needs a lockfile that matches package.json exactly; if it is missing or stale, fall back to `npm install` (inside the image only).
+RUN --mount=type=cache,id=multihub-npm-test-frontend-v2,target=/tmp/npm-cache,mode=0777 \
+    (npm_config_cache=/tmp/npm-cache npm ci --no-audit --no-fund || npm_config_cache=/tmp/npm-cache npm install --no-audit --no-fund)
+
+# Baked in so the image runs on its own; docker-compose.test.yml mounts src/ and tests/ read-only on top (live edits, no rebuild).
+COPY --chown=node:node . .
+RUN sed -i 's/\r$//' docker-test-entrypoint.sh && chmod +x docker-test-entrypoint.sh
+
+ENV NODE_ENV=test CI=true NEXT_TELEMETRY_DISABLED=1
+ENTRYPOINT ["./docker-test-entrypoint.sh"]
+CMD ["npm", "run", "test:unit"]

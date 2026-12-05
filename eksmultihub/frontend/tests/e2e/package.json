@@ -1,0 +1,17 @@
+{
+  "name": "multihub-e2e",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Playwright browser tests for the complete MultiHub stack (kept out of the frontend dependency tree on purpose)",
+  "scripts": {
+    "test": "playwright test",
+    "test:headed": "playwright test --headed",
+    "test:ui": "playwright test --ui",
+    "test:report": "playwright show-report artifacts/playwright-report",
+    "install:browsers": "playwright install --with-deps chromium"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.52.0",
+    "@types/node": "^22.0.0"
+  }
+}

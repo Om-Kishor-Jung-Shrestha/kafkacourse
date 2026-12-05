@@ -1,0 +1,3 @@
+apiVersion: 1
+providers:
+  - { name: multihub, orgId: 1, folder: MultiHub, type: file, disableDeletion: true, allowUiUpdates: false, options: { path: /var/lib/grafana/dashboards } }

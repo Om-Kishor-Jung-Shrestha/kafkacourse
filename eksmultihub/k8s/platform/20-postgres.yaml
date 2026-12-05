@@ -1,0 +1,104 @@
+# PostgreSQL for the practice cluster: ONE replica on the infra-data node, 20 GiB gp3 PVC. NOT highly available, no automated backups.
+# Credentials come from Secret data/postgres-auth (keys POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB), created by
+# scripts/k8s/bootstrap.sh with a random password the first time and never printed or committed.
+# The container runs as the image's own non-root user (postgres, uid/gid 70); fsGroup makes the EBS volume writable by it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: data
+  labels: { app.kubernetes.io/name: postgres, app.kubernetes.io/part-of: multihub }
+spec:
+  type: ClusterIP
+  selector: { app.kubernetes.io/name: postgres }
+  ports:
+    - { name: postgres, port: 5432, targetPort: postgres }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-headless
+  namespace: data
+  labels: { app.kubernetes.io/name: postgres, app.kubernetes.io/part-of: multihub }
+spec:
+  clusterIP: None
+  selector: { app.kubernetes.io/name: postgres }
+  ports:
+    - { name: postgres, port: 5432, targetPort: postgres }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: data
+  labels: { app.kubernetes.io/name: postgres, app.kubernetes.io/part-of: multihub }
+spec:
+  serviceName: postgres-headless
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: postgres }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: postgres, app.kubernetes.io/part-of: multihub }
+    spec:
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
+        runAsGroup: 70
+        fsGroup: 70
+        seccompProfile: { type: RuntimeDefault }
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - { key: workload, operator: In, values: [infra-data] }
+      tolerations:
+        - { key: workload, operator: Equal, value: infra-data, effect: NoSchedule }
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          args: ["-c", "max_connections=100", "-c", "shared_buffers=128MB", "-c", "work_mem=4MB"]
+          ports:
+            - { name: postgres, containerPort: 5432 }
+          env:
+            - name: POSTGRES_USER
+              valueFrom: { secretKeyRef: { name: postgres-auth, key: POSTGRES_USER } }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: postgres-auth, key: POSTGRES_PASSWORD } }
+            - name: POSTGRES_DB
+              valueFrom: { secretKeyRef: { name: postgres-auth, key: POSTGRES_DB } }
+            # a sub-directory: the root of a freshly formatted ext4 volume contains lost+found, which initdb refuses
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          startupProbe:
+            exec: { command: ["sh", "-c", 'pg_isready -q -U "$POSTGRES_USER" -d "$POSTGRES_DB"'] }
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            exec: { command: ["sh", "-c", 'pg_isready -q -U "$POSTGRES_USER" -d "$POSTGRES_DB"'] }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            exec: { command: ["sh", "-c", 'pg_isready -q -U "$POSTGRES_USER" -d "$POSTGRES_DB"'] }
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels: { app.kubernetes.io/name: postgres, app.kubernetes.io/part-of: multihub }
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: gp3
+        resources:
+          requests: { storage: 20Gi }

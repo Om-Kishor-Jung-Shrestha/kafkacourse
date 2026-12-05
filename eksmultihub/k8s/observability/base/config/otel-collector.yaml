@@ -1,0 +1,19 @@
+receivers:
+  otlp:
+    protocols:
+      http: { endpoint: 0.0.0.0:4318 }
+      grpc: { endpoint: 0.0.0.0:4317 }
+processors:
+  memory_limiter: { check_interval: 5s, limit_mib: 150, spike_limit_mib: 30 }
+  batch: {}
+exporters:
+  otlp/tempo:
+    endpoint: tempo.monitoring.svc.cluster.local:4317
+    tls: { insecure: true } # in-cluster, same namespace
+  debug: { verbosity: basic }
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlp/tempo, debug]

@@ -1,0 +1,9 @@
+node_modules
+.next
+tests
+reports
+coverage
+.env
+.env.*
+*.env
+*.md

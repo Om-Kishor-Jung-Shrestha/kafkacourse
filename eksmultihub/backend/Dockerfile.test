@@ -1,0 +1,33 @@
+# Image for running the BACKEND test suites in a container (unit | api | integration | quality).
+# Full Debian image on purpose (openssl, ca-certificates already present — Prisma needs openssl).
+FROM node:22-bookworm
+
+# Runs as the image's NON-ROOT `node` user. UID/GID are remapped to yours (scripts/test.sh passes HOST_UID/HOST_GID) so the junit
+# reports written into your checkout are owned by you — no root-owned files, no `fix-permissions`.
+ARG UID=1000
+ARG GID=1000
+RUN if [ "$UID" != "0" ] && { [ "$UID" != "1000" ] || [ "$GID" != "1000" ]; }; then \
+      groupmod -o -g "$GID" node && usermod -o -u "$UID" -g "$GID" node; \
+    fi
+
+WORKDIR /app
+RUN chown node:node /app
+USER node
+
+COPY --chown=node:node package*.json ./
+# `npm ci` when a lockfile is committed (reproducible); if it is missing or stale, fall back to `npm install` (inside the image only).
+# The npm cache is a BuildKit cache mount (world-writable so any UID can use it): repeated builds do not re-download packages.
+RUN --mount=type=cache,id=multihub-npm-test-backend-v2,target=/tmp/npm-cache,mode=0777 \
+    (npm_config_cache=/tmp/npm-cache npm ci --no-audit --no-fund || npm_config_cache=/tmp/npm-cache npm install --no-audit --no-fund)
+
+COPY --chown=node:node prisma ./prisma
+RUN npx prisma generate
+
+# Everything is baked in, so the image runs on its own; docker-compose.test.yml bind-mounts src/ test/ prisma/ scripts/ read-only on
+# top, so edits are picked up without rebuilding. node_modules is NEVER mounted: it exists only inside the image.
+COPY --chown=node:node . .
+RUN sed -i 's/\r$//' docker-test-entrypoint.sh && chmod +x docker-test-entrypoint.sh
+
+ENV NODE_ENV=test CI=true
+ENTRYPOINT ["./docker-test-entrypoint.sh"]
+CMD ["npm", "run", "test:unit"]

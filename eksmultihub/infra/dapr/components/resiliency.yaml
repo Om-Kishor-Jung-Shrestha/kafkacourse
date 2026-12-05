@@ -1,0 +1,44 @@
+# Dapr resiliency policies for the two pub/sub components.
+#
+# INBOUND  (broker -> app): when the app's subscription callback answers RETRY (a consumer failed, or the
+#           Inbox lease is busy), Dapr re-delivers with exponential backoff. After maxRetries the message is
+#           forwarded to the subscription's dead-letter topic (dlq.<topic>), where the backend records it in
+#           DeadLetterEvent and raises multihub_dead_letter_events_total.
+# OUTBOUND (app -> broker): only a short retry — the transactional OUTBOX is the real retry mechanism
+#           (backoff, per-transport tracking, dead-lettering), so long retries here would just hold the relay up.
+apiVersion: dapr.io/v1alpha1
+kind: Resiliency
+metadata:
+  name: multihub-resiliency
+scopes:
+  - multihub-backend
+spec:
+  policies:
+    retries:
+      inboundRetry:
+        policy: exponential
+        maxInterval: 30s
+        maxRetries: 6
+      outboundRetry:
+        policy: constant
+        duration: 500ms
+        maxRetries: 2
+    timeouts:
+      inboundTimeout: 60s
+      outboundTimeout: 10s
+  targets:
+    components:
+      pubsub.durable:
+        inbound:
+          retry: inboundRetry
+          timeout: inboundTimeout
+        outbound:
+          retry: outboundRetry
+          timeout: outboundTimeout
+      pubsub.immediate:
+        inbound:
+          retry: inboundRetry
+          timeout: inboundTimeout
+        outbound:
+          retry: outboundRetry
+          timeout: outboundTimeout

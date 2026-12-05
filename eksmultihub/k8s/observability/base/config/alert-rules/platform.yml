@@ -1,0 +1,157 @@
+# Prometheus alert rules (kubernetes, data services, application). Severity: critical = email now, repeat 4h; warning = grouped, repeat 12h.
+# Syntax checked with a YAML parser only (promtool was not available when this was written): run `promtool check rules` if you have it.
+groups:
+  - name: availability
+    rules:
+      - alert: TargetDown
+        expr: up{job!~"cadvisor|jenkins"} == 0
+        for: 3m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.job }} target down ({{ $labels.instance }})"
+          description: "Prometheus cannot scrape {{ $labels.job }}/{{ $labels.instance }} for 3 minutes."
+      - alert: BackendDown
+        expr: absent(up{job="multihub-backend"} == 1)
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "MultiHub backend is down"
+          description: "No healthy backend target for 2 minutes."
+      - alert: DatabaseDown
+        expr: pg_up == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations: { summary: "Postgres is down", description: "postgres-exporter cannot reach PostgreSQL." }
+      - alert: RedisDown
+        expr: redis_up == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations: { summary: "Redis is down", description: "redis-exporter cannot reach Redis." }
+      - alert: KafkaBrokerMissing
+        expr: kafka_brokers < 1
+        for: 2m
+        labels: { severity: critical }
+        annotations: { summary: "Kafka broker not visible", description: "kafka-exporter sees no broker." }
+
+  - name: kubernetes
+    rules:
+      - alert: PodCrashLooping
+        expr: increase(kube_pod_container_status_restarts_total{namespace=~"multihub-.*|data|monitoring|dapr-system|kong|argocd"}[15m]) > 3
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.namespace }}/{{ $labels.pod }} is restarting repeatedly"
+          description: "{{ $value | printf \"%.0f\" }} restarts in 15 minutes (container {{ $labels.container }})."
+      - alert: PodNotReady
+        expr: sum by (namespace, pod) (kube_pod_status_phase{phase=~"Pending|Unknown|Failed", namespace=~"multihub-.*|data|monitoring"}) > 0
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.namespace }}/{{ $labels.pod }} not running", description: "Pod has been Pending/Failed/Unknown for 10 minutes." }
+      - alert: ContainerOOMKilled
+        expr: kube_pod_container_status_last_terminated_reason{reason="OOMKilled"} == 1 and on (namespace, pod, container) increase(kube_pod_container_status_restarts_total[30m]) > 0
+        labels: { severity: critical }
+        annotations: { summary: "{{ $labels.namespace }}/{{ $labels.pod }} was OOM-killed", description: "Container {{ $labels.container }} exceeded its memory limit. Raise the limit or reduce load (check Grafana)." }
+      - alert: DeploymentReplicasMismatch
+        expr: kube_deployment_spec_replicas{namespace=~"multihub-.*|monitoring"} != kube_deployment_status_replicas_available{namespace=~"multihub-.*|monitoring"}
+        for: 10m
+        labels: { severity: critical }
+        annotations: { summary: "{{ $labels.namespace }}/{{ $labels.deployment }} has unavailable replicas", description: "Desired and available replicas differ for 10 minutes (failed rollout?). The CI pipeline rolls back its own deploys; for anything else see docs/eks/ROLLBACK.md." }
+      - alert: StatefulSetNotReady
+        expr: kube_statefulset_status_replicas_ready{namespace="data"} < kube_statefulset_replicas{namespace="data"}
+        for: 5m
+        labels: { severity: critical }
+        annotations: { summary: "StatefulSet {{ $labels.statefulset }} not ready", description: "Postgres/Redis/Kafka replica is not ready for 5 minutes." }
+      - alert: PersistentVolumeFillingUp
+        expr: (kubelet_volume_stats_available_bytes / kubelet_volume_stats_capacity_bytes) < 0.15
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "Volume {{ $labels.persistentvolumeclaim }} is over 85% full", description: "Namespace {{ $labels.namespace }}. Expand the PVC (gp3 supports online expansion)." }
+      - alert: NodeMemoryPressure
+        expr: sum by (node) (container_memory_working_set_bytes{container!=""}) / on (node) kube_node_status_allocatable{resource="memory"} > 0.9
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "Node {{ $labels.node }} memory over 90% of allocatable", description: "Pods may be OOM-killed or evicted. Measure with Grafana before resizing nodes." }
+      - alert: ContainerCPUSpike
+        expr: sum by (namespace, pod) (rate(container_cpu_usage_seconds_total{container!="",namespace=~"multihub-.*|data"}[5m])) > 0.9
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.namespace }}/{{ $labels.pod }} CPU spike", description: "Using > 0.9 core for 10 minutes." }
+
+  - name: application
+    rules:
+      - alert: HighHttpErrorRate
+        expr: sum(rate(multihub_http_requests_total{status_code=~"5.."}[5m])) / clamp_min(sum(rate(multihub_http_requests_total[5m])), 0.01) > 0.05
+        for: 5m
+        labels: { severity: critical }
+        annotations: { summary: "Backend 5xx rate above 5%", description: "{{ $value | humanizePercentage }} of requests are failing. Check Grafana → Loki (compose_service=\"backend\", level>=50)." }
+      - alert: HighHttpLatencyP95
+        expr: histogram_quantile(0.95, sum by (le) (rate(multihub_http_request_duration_ms_bucket[5m]))) > 1500
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "Backend p95 latency above 1.5 s", description: "p95 = {{ $value | printf \"%.0f\" }} ms for 10 minutes (traffic spike or slow dependency)." }
+      - alert: TrafficSpike
+        expr: sum(rate(multihub_http_requests_total[5m])) > 3 * sum(rate(multihub_http_requests_total[5m] offset 1h)) and sum(rate(multihub_http_requests_total[5m])) > 5
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "Request rate is 3x higher than an hour ago", description: "Possible traffic spike or abuse (WAF rate rule is at CloudFront)." }
+      - alert: EventLoopLagHigh
+        expr: multihub_event_loop_lag_p99_ms > 200
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "Backend event-loop lag p99 above 200 ms", description: "CPU-bound work on the HTTP thread or an overloaded pod." }
+      - alert: OutboxBacklog
+        expr: multihub_outbox_pending > 500 or multihub_outbox_oldest_pending_seconds > 300
+        for: 5m
+        labels: { severity: critical }
+        annotations: { summary: "Outbox is not draining", description: "Pending={{ $value }} (or oldest event > 5 min). Dapr/Kafka/Redis publishing may be failing." }
+      - alert: DeadLetterEvents
+        expr: sum(increase(multihub_dead_letter_events_total[1h])) > 0
+        labels: { severity: warning }
+        annotations: { summary: "Events were dead-lettered in the last hour", description: "Inspect dlq.* topics in Kafka UI and the DeadLetterEvent table in Adminer." }
+      - alert: KafkaConsumerLag
+        expr: sum by (consumergroup, topic) (kafka_consumergroup_lag) > 1000
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "Kafka consumer lag {{ $labels.consumergroup }}/{{ $labels.topic }}", description: "Lag {{ $value }} for 10 minutes (Kafka UI → Consumers)." }
+      - alert: RedisMemoryHigh
+        expr: redis_memory_used_bytes / redis_memory_max_bytes > 0.85 and redis_memory_max_bytes > 0
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "Redis memory above 85% of maxmemory", description: "maxmemory-policy is noeviction: writes will start to fail." }
+      - alert: PostgresConnectionsHigh
+        expr: sum(pg_stat_activity_count) / max(pg_settings_max_connections) > 0.8
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "Postgres connections above 80% of max_connections", description: "Connection leak or traffic spike." }
+
+  - name: ci-cd
+    rules:
+      - alert: JenkinsDown
+        expr: absent(default_jenkins_up == 1)
+        for: 5m
+        labels: { severity: critical }
+        annotations: { summary: "Jenkins metrics unavailable", description: "The Jenkins controller is down or Prometheus cannot reach it (security group / plugin)." }
+      - alert: CiBuildFailed
+        expr: default_jenkins_builds_last_build_result_ordinal == 2
+        for: 1m
+        labels: { severity: critical }
+        annotations: { summary: "Jenkins build failed: {{ $labels.jenkins_job }}", description: "The last build of {{ $labels.jenkins_job }} FAILED. (A direct email is also sent by the pipeline.)" }
+      - alert: CiBuildUnstable
+        expr: default_jenkins_builds_last_build_result_ordinal == 1
+        for: 1m
+        labels: { severity: warning }
+        annotations: { summary: "Jenkins build unstable: {{ $labels.jenkins_job }}", description: "Usually E2E failures (policy: non-blocking). Review the archived E2E artifacts." }
+      - alert: CiBuildFailureSpike
+        expr: sum by (jenkins_job) (increase(default_jenkins_builds_failed_build_count[6h])) >= 3
+        labels: { severity: critical }
+        annotations: { summary: "3 or more failed builds in 6 hours: {{ $labels.jenkins_job }}", description: "Something is persistently broken (code, agent disk/memory, or infrastructure)." }
+      - alert: CiBuildSlow
+        expr: default_jenkins_builds_last_build_duration_milliseconds > 2400000
+        for: 1m
+        labels: { severity: warning }
+        annotations: { summary: "Jenkins build took longer than 40 minutes: {{ $labels.jenkins_job }}", description: "Possible agent memory pressure (4 GiB host) or a hung stage." }
+      - alert: CiAgentOffline
+        expr: default_jenkins_nodes_online < 2 or default_jenkins_executors_available == 0 and default_jenkins_queue_size_value > 0
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "Jenkins agent offline or builds are queueing", description: "Check the agent EC2 instance and the SSH launcher." }

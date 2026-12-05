@@ -1,0 +1,26 @@
+# Jenkins plugins installed by jenkins-plugin-manager at controller boot (versions resolve to the latest compatible; pin them after a good run:
+# `jenkins-plugin-manager --list` on the controller prints the resolved versions).
+configuration-as-code
+job-dsl
+workflow-aggregator
+workflow-multibranch
+branch-api
+cloudbees-folder
+git
+pipeline-groovy-lib
+credentials
+credentials-binding
+plain-credentials
+ssh-credentials
+ssh-slaves
+timestamper
+ansicolor
+junit
+htmlpublisher
+pipeline-utility-steps
+pipeline-stage-view
+build-timeout
+ws-cleanup
+matrix-auth
+prometheus
+mailer

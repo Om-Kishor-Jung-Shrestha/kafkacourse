@@ -1,0 +1,118 @@
+_format_version: "3.0"
+_transform: true
+
+# Kong's role here is strictly the backend's API gateway — it does not
+# route to or know about the frontend at all (that's a separate concern,
+# handled by its own dedicated Nginx container, `frontend-nginx`, see
+# infra/nginx/frontend.conf). The frontend calls the backend THROUGH Kong
+# (NEXT_PUBLIC_API_URL / API_GATEWAY_URL both point at Kong's proxy port),
+# never directly.
+
+services:
+  - name: multihub-backend
+    url: http://backend:3001
+    # Uploads (videos up to 2 GB, resources up to 200 MB) are streamed through to the backend, which then
+    # forwards them to Local / S3 / Cloudinary — so the timeouts must outlast a slow upload + storage hand-off.
+    connect_timeout: 10000
+    write_timeout: 900000
+    read_timeout: 900000
+    routes:
+      - name: multihub-api-route
+        paths:
+          - /api
+        strip_path: false
+        preserve_host: false
+    plugins:
+      - name: cors
+        config:
+          origins:
+            - "http://localhost"
+            - "http://localhost:80"
+            - "http://localhost:8000"
+            - "http://localhost:3000"
+          methods:
+            - GET
+            - POST
+            - PATCH
+            - PUT
+            - DELETE
+            - OPTIONS
+          headers:
+            - Authorization
+            - Content-Type
+            - X-Idempotency-Key
+          exposed_headers:
+            - Authorization
+            - Retry-After
+            - X-RateLimit-Limit
+            - X-RateLimit-Remaining
+          credentials: true
+          max_age: 3600
+      - name: rate-limiting
+        config:
+          # Coarse per-IP flood guard at the gateway. Deliberately generous: the backend applies the strict per-endpoint limits (login, register,
+          # OTP, password, review writes). 200/min was exceeded by a SINGLE browser test run (many specs share one IP) and returned
+          # "API rate limit exceeded" (429) for ordinary page loads.
+          minute: 3000
+          policy: local
+      - name: request-size-limiting
+        config:
+          allowed_payload_size: 2100
+
+  - name: multihub-dapr-debug
+    url: http://backend:3001
+    routes:
+      - name: multihub-dapr-route
+        paths:
+          - /dapr
+        strip_path: false
+    # Exposed through Kong purely so `GET /dapr/subscribe` is inspectable
+    # via the gateway during development. The real Dapr sidecar calls the
+    # backend directly on its app port (shared network namespace), not
+    # through Kong, for message delivery.
+
+  # Authorised file endpoint GET /api/files/:assetId (signed/expiring tokens for private files; see FilesController).
+  # A longer prefix than /api, so Kong routes it here: no request-size/rate-limit plugins, and response buffering is OFF
+  # so videos stream and seeking (HTTP Range) is instant.
+  - name: multihub-files
+    url: http://backend:3001
+    read_timeout: 900000
+    routes:
+      - name: multihub-files-route
+        paths:
+          - /api/files
+        strip_path: false
+        preserve_host: false
+        response_buffering: false
+    plugins:
+      - name: cors
+        config:
+          origins:
+            - "http://localhost"
+            - "http://localhost:80"
+            - "http://localhost:8000"
+            - "http://localhost:3000"
+          methods:
+            - GET
+            - HEAD
+            - OPTIONS
+          headers:
+            - Range
+            - Content-Type
+          exposed_headers:
+            - Content-Length
+            - Content-Range
+            - Accept-Ranges
+            - Content-Disposition
+          max_age: 3600
+
+plugins:
+  # Global (not tied to a service/route) — exposes Kong's own request/
+  # latency/bandwidth metrics at GET :8001/metrics for Prometheus to scrape
+  # (see infra/prometheus/prometheus.yml, job "kong").
+  - name: prometheus
+    config:
+      status_code_metrics: true
+      latency_metrics: true
+      bandwidth_metrics: true
+      upstream_health_metrics: true

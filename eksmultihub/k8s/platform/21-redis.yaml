@@ -1,0 +1,102 @@
+# Redis for the practice cluster: ONE replica on the infra-data node, AOF persistence on a 2 GiB gp3 PVC, password required.
+# Used by the backend for cache, BullMQ queues (needs maxmemory-policy noeviction) and Dapr pub/sub (Redis Streams) / state.
+# The password lives in Secret data/redis-auth (key `password`, created by scripts/k8s/bootstrap.sh; a copy in multihub-dev for Dapr).
+# NOT highly available: a pod or node loss pauses queues and the "immediate" pub/sub channel until it is rescheduled.
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: data
+  labels: { app.kubernetes.io/name: redis, app.kubernetes.io/part-of: multihub }
+spec:
+  type: ClusterIP
+  selector: { app.kubernetes.io/name: redis }
+  ports:
+    - { name: redis, port: 6379, targetPort: redis }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-headless
+  namespace: data
+  labels: { app.kubernetes.io/name: redis, app.kubernetes.io/part-of: multihub }
+spec:
+  clusterIP: None
+  selector: { app.kubernetes.io/name: redis }
+  ports:
+    - { name: redis, port: 6379, targetPort: redis }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: redis
+  namespace: data
+  labels: { app.kubernetes.io/name: redis, app.kubernetes.io/part-of: multihub }
+spec:
+  serviceName: redis-headless
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: redis }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: redis, app.kubernetes.io/part-of: multihub }
+    spec:
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - { key: workload, operator: In, values: [infra-data] }
+      tolerations:
+        - { key: workload, operator: Equal, value: infra-data, effect: NoSchedule }
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          # exec + env expansion: the password is read from the environment, not written into the manifest.
+          command: ["sh", "-c", 'exec redis-server --appendonly yes --appendfsync everysec --requirepass "$REDIS_PASSWORD" --maxmemory 192mb --maxmemory-policy noeviction --dir /data']
+          ports:
+            - { name: redis, containerPort: 6379 }
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom: { secretKeyRef: { name: redis-auth, key: password } }
+            - name: REDISCLI_AUTH # makes the probes' redis-cli authenticate
+              valueFrom: { secretKeyRef: { name: redis-auth, key: password } }
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: 300m, memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          startupProbe:
+            exec: { command: ["sh", "-c", "redis-cli ping | grep -q PONG"] }
+            periodSeconds: 3
+            failureThreshold: 20
+          readinessProbe:
+            exec: { command: ["sh", "-c", "redis-cli ping | grep -q PONG"] }
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            exec: { command: ["sh", "-c", "redis-cli ping | grep -q PONG"] }
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 5
+          volumeMounts:
+            - { name: data, mountPath: /data }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels: { app.kubernetes.io/name: redis, app.kubernetes.io/part-of: multihub }
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: gp3
+        resources:
+          requests: { storage: 2Gi }

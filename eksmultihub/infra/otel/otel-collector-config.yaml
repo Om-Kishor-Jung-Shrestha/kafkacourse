@@ -1,0 +1,27 @@
+# OpenTelemetry Collector — receives OTLP traces from the backend (OTEL_ENABLED=true), forwards them to Tempo (browse them in
+# Grafana -> Explore -> Tempo) and keeps a one-line `debug` summary in the collector log.
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+      grpc:
+        endpoint: 0.0.0.0:4317
+
+processors:
+  batch: {}
+
+exporters:
+  otlp/tempo:
+    endpoint: tempo:4317
+    tls:
+      insecure: true # same Docker network; the Kubernetes variant talks to tempo.monitoring.svc inside the cluster
+  debug:
+    verbosity: basic
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [otlp/tempo, debug]

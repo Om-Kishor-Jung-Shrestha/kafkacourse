@@ -1,0 +1,50 @@
+# NON-secret backend configuration. Secrets (JWT, DATABASE_URL, REDIS_URL, SMTP/Stripe/Google/…) live in Secret `multihub-backend-env`
+# that scripts/k8s/sync-secrets.sh builds from AWS Secrets Manager (secret `omkafkacourse`) — nothing secret is in Git.
+# The domain token is replaced by scripts/argocd/set-domain.sh before the first sync.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: multihub-backend-config
+  namespace: multihub-dev
+  labels: { app.kubernetes.io/name: backend, app.kubernetes.io/part-of: multihub }
+data:
+  NODE_ENV: production
+  PORT: "3001"
+  SERVICE_NAME: multihub-backend
+  FRONTEND_URL: "https://app.__DOMAIN_NAME__"
+  BASE_URL: "https://api.__DOMAIN_NAME__"
+  GOOGLE_CALLBACK_URL: "https://api.__DOMAIN_NAME__/api/auth/google/callback"
+  # CloudFront -> NLB -> Kong -> pod: two proxies add X-Forwarded-For entries. Adjust if the real client IP is wrong in the logs.
+  TRUST_PROXY_HOPS: "2"
+  RATE_LIMIT_ENABLED: "true"
+  E2E_TEST_SUPPORT: "false"
+  JWT_ACCESS_EXPIRES_IN: 15m
+  JWT_REFRESH_EXPIRES_IN: 7d
+  PLATFORM_COMMISSION_PERCENT: "30"
+  DICTIONARY_VERSION: "1"
+  ADMIN_INVITE_EXPIRATION_HOURS: "24"
+  # Mail: no MailHog in the cluster. Put real SMTP_HOST/PORT/USER/PASS in the AWS secret; they override these defaults.
+  SMTP_HOST: localhost
+  SMTP_PORT: "1025"
+  SMTP_SECURE: "false"
+  SMTP_FROM_NAME: MultiHub
+  SMTP_FROM_EMAIL: noreply@multihub.dev
+  STORAGE_PROVIDER: local
+  LOCAL_UPLOAD_PATH: /opt/application/uploads
+  DAPR_ENABLED: "true"
+  DAPR_HTTP_PORT: "3500"
+  DAPR_GRPC_PORT: "50001"
+  DAPR_APP_ID: multihub-backend
+  DAPR_APP_PORT: "3002"
+  LOG_LEVEL: info
+  LOG_PRETTY: "false"
+  METRICS_ENABLED: "true"
+  BULLMQ_CONCURRENCY: "2"
+  BULLMQ_WORKERS_ENABLED: "true"
+  WORKER_POOL_SIZE: "2"
+  OUTBOX_MAX_ATTEMPTS: "8"
+  OUTBOX_POLL_INTERVAL_MS: "500"
+  OUTBOX_BATCH_SIZE: "50"
+  OTEL_ENABLED: "true"
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector.monitoring.svc.cluster.local:4318
+  OTEL_SERVICE_NAME: multihub-backend

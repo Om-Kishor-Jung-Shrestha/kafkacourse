@@ -1,0 +1,24 @@
+# Argo CD AppProject: what the multihub Applications may deploy and from where. Applied by scripts/argocd/bootstrap.sh.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: multihub
+  namespace: argocd
+spec:
+  description: MultiHub platform, observability and application (dev)
+  sourceRepos:
+    - "__GIT_REPO_URL__"
+  destinations:
+    - { server: https://kubernetes.default.svc, namespace: multihub-dev }
+    - { server: https://kubernetes.default.svc, namespace: multihub-test }
+    - { server: https://kubernetes.default.svc, namespace: data }
+    - { server: https://kubernetes.default.svc, namespace: monitoring }
+    - { server: https://kubernetes.default.svc, namespace: dapr-system }
+  clusterResourceWhitelist:
+    - { group: "", kind: Namespace }
+    - { group: storage.k8s.io, kind: StorageClass }
+    - { group: rbac.authorization.k8s.io, kind: ClusterRole }
+    - { group: rbac.authorization.k8s.io, kind: ClusterRoleBinding }
+    - { group: configuration.konghq.com, kind: KongClusterPlugin }
+  namespaceResourceWhitelist:
+    - { group: "*", kind: "*" }

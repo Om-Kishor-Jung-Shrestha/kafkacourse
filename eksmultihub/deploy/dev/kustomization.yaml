@@ -1,0 +1,17 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# The `dev` environment. This file on branch gitops/dev is the ONLY thing Jenkins changes per deployment: the three digests below
+# (scripts/gitops/set-images.sh). Argo CD syncs whatever this file says; Git history = deployment history; revert = rollback.
+# The all-zero digests are deliberate: if nobody has deployed yet, pods fail with ImagePullBackOff rather than running something unintended.
+resources:
+  - ../../k8s/apps/base
+images:
+  - name: ECR_REGISTRY/multihub-backend
+    newName: __ECR_REGISTRY__/multihub-backend
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  - name: ECR_REGISTRY/multihub-backend-migrate
+    newName: __ECR_REGISTRY__/multihub-backend
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  - name: ECR_REGISTRY/multihub-frontend
+    newName: __ECR_REGISTRY__/multihub-frontend
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000

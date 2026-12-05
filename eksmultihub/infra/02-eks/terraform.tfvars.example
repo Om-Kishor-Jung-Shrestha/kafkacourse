@@ -1,0 +1,12 @@
+edge_state_bucket = "multihub-tfstate-REPLACE"                       # from infra/00-state-bootstrap output `state_bucket`
+git_repo_url      = "https://github.com/REPLACE/eksmultihub.git"     # THIS repository
+key_pair_name     = "omkishorjungshrestha"                           # CHECK the exact spelling of your EC2 key pair in the AWS console
+
+allowed_ssh_cidrs = ["203.0.113.7/32"]                               # your public IP: https://checkip.amazonaws.com
+# jenkins_ui_allowed_cidrs = []                                      # empty = same as allowed_ssh_cidrs
+# eks_public_access_cidrs  = []                                      # empty = same as allowed_ssh_cidrs
+# operator_principal_arns  = ["arn:aws:iam::123456789012:user/you"]
+
+# Open the web UIs to the whole internet (plain HTTP, login required). SSH stays limited to allowed_ssh_cidrs. Set false to close them again.
+jenkins_ui_open_to_world   = true     # Jenkins UI  http://<jenkins ip>:8080
+sonarqube_ui_open_to_world = true     # SonarQube moves to a public subnet with its own Elastic IP: http://<sonarqube ip>:9000

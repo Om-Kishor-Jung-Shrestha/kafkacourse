@@ -1,0 +1,23 @@
+# Development image for the Next.js app. Runs as the image's NON-ROOT `node` user (uid/gid 1000).
+# Full Debian image (not alpine): same base as Dockerfile.test, ships wget for the healthcheck.
+FROM node:22-bookworm
+
+WORKDIR /app
+RUN chown node:node /app
+USER node
+ENV NEXT_TELEMETRY_DISABLED=1
+
+COPY --chown=node:node package*.json ./
+COPY --chown=node:node scripts ./scripts
+RUN --mount=type=cache,id=multihub-npm-dev-frontend-v2,target=/tmp/npm-cache,mode=0777 \
+    (if [ -f package-lock.json ]; then npm_config_cache=/tmp/npm-cache npm ci --no-audit --no-fund || npm_config_cache=/tmp/npm-cache npm install --no-audit --no-fund; \
+     else npm_config_cache=/tmp/npm-cache npm install --no-audit --no-fund; fi)
+
+# node_modules and .next live ONLY in the image / a named volume — never in your checkout. src/ and the three config files are
+# bind-mounted read-only by docker-compose.yml for live reload. Changed package.json?  docker compose up -d --build
+COPY --chown=node:node . .
+RUN mkdir -p .next && sed -i 's/\r$//' docker-dev-entrypoint.sh && chmod +x docker-dev-entrypoint.sh
+
+EXPOSE 3000
+ENTRYPOINT ["./docker-dev-entrypoint.sh"]
+CMD ["npm", "run", "dev", "--", "--hostname", "0.0.0.0"]

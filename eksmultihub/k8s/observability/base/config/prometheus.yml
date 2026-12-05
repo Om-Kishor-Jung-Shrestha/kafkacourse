@@ -1,0 +1,86 @@
+# Prometheus on EKS — discovers targets through the Kubernetes API (RBAC in prometheus.yaml). Same job/label names as the compose
+# stack (infra/prometheus/prometheus.yml) so the Grafana dashboards work unchanged.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+alerting:
+  alertmanagers:
+    - static_configs: [{ targets: ["alertmanager:9093"] }]
+
+rule_files:
+  - /etc/prometheus-rules/*.yml
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs: [{ targets: ["localhost:9090"] }]
+
+  # Backend: pods in multihub-* namespaces carrying prometheus.io/scrape=true (annotations set in k8s/apps/base/backend.yaml).
+  - job_name: multihub-backend
+    metrics_path: /metrics
+    kubernetes_sd_configs: [{ role: pod }]
+    relabel_configs:
+      - { source_labels: [__meta_kubernetes_namespace], regex: "multihub-.*", action: keep }
+      - { source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape], regex: "true", action: keep }
+      - { source_labels: [__meta_kubernetes_pod_container_name], regex: "backend", action: keep }
+      - { source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port], regex: "([^:]+)(?::\\d+)?;(\\d+)", replacement: "$1:$2", target_label: __address__, action: replace }
+      - { source_labels: [__meta_kubernetes_namespace], target_label: namespace }
+      - { source_labels: [__meta_kubernetes_pod_name], target_label: pod }
+      - { target_label: service, replacement: multihub-backend }
+
+  # Dapr sidecar (container `daprd`, metrics port named dapr-metrics) — pub/sub counts, retries, dead-lettering.
+  - job_name: dapr-sidecar
+    metrics_path: /metrics
+    kubernetes_sd_configs: [{ role: pod }]
+    relabel_configs:
+      - { source_labels: [__meta_kubernetes_namespace], regex: "multihub-.*", action: keep }
+      - { source_labels: [__meta_kubernetes_pod_container_name, __meta_kubernetes_pod_container_port_name], regex: "daprd;dapr-metrics", action: keep }
+      - { source_labels: [__meta_kubernetes_namespace], target_label: namespace }
+      - { source_labels: [__meta_kubernetes_pod_name], target_label: pod }
+      - { target_label: service, replacement: multihub-dapr-sidecar }
+
+  # Dapr control plane (operator, sentry, placement, injector) — metrics port named `metrics` in dapr-system.
+  - job_name: dapr-control-plane
+    kubernetes_sd_configs: [{ role: pod, namespaces: { names: [dapr-system] } }]
+    relabel_configs:
+      - { source_labels: [__meta_kubernetes_pod_container_port_name], regex: "metrics", action: keep }
+      - { source_labels: [__meta_kubernetes_pod_label_app], target_label: service }
+
+  # Kong gateway status/metrics port (Prometheus plugin enabled by the Kong values in infra/02-eks). Dropped silently if absent.
+  - job_name: kong
+    metrics_path: /metrics
+    kubernetes_sd_configs: [{ role: pod, namespaces: { names: [kong] } }]
+    relabel_configs:
+      - { source_labels: [__meta_kubernetes_pod_container_port_number], regex: "8100", action: keep }
+      - { target_label: service, replacement: kong }
+
+  - job_name: kafka
+    static_configs: [{ targets: ["kafka-exporter:9308"], labels: { service: kafka } }]
+  - job_name: redis
+    static_configs: [{ targets: ["redis-exporter:9121"], labels: { service: redis } }]
+  - job_name: postgres
+    static_configs: [{ targets: ["postgres-exporter:9187"], labels: { service: postgres } }]
+  - job_name: kube-state-metrics
+    static_configs: [{ targets: ["kube-state-metrics:8080"], labels: { service: kube-state-metrics } }]
+
+  # Kubelet cAdvisor: per-container CPU / memory (Grafana "Kubernetes / pods" board). Reached through the API-server proxy.
+  - job_name: cadvisor
+    scheme: https
+    tls_config: { ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt }
+    authorization: { credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token }
+    kubernetes_sd_configs: [{ role: node }]
+    relabel_configs:
+      - { target_label: __address__, replacement: kubernetes.default.svc:443 }
+      - { source_labels: [__meta_kubernetes_node_name], regex: "(.+)", target_label: __metrics_path__, replacement: /api/v1/nodes/$1/proxy/metrics/cadvisor }
+      - { source_labels: [__meta_kubernetes_node_name], target_label: node }
+    metric_relabel_configs:
+      - { source_labels: [container], regex: "", action: drop }
+
+  - job_name: alertmanager
+    static_configs: [{ targets: ["alertmanager:9093"], labels: { service: alertmanager } }]
+
+  # Jenkins controller (Prometheus plugin, path /prometheus) over its PRIVATE address; the controller security group admits the EKS nodes
+  # on 8080 (infra/02-eks). __JENKINS_PRIVATE_IP__ is replaced by scripts/argocd/set-domain.sh (terraform output jenkins_private_ip).
+  - job_name: jenkins
+    metrics_path: /prometheus
+    static_configs: [{ targets: ["__JENKINS_PRIVATE_IP__:8080"], labels: { service: jenkins } }]

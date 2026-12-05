@@ -1,0 +1,132 @@
+# Jenkins Configuration as Code for the controller (loaded at boot via -Dcasc.jenkins.config). ${VAR} values come from
+# /etc/default/multihub-jenkins (non-secret, written by Terraform user data); secrets are read from files created at boot.
+jenkins:
+  systemMessage: "MultiHub CI — configured by Configuration as Code. Builds run on the `docker-agent` node; the controller has no executors."
+  numExecutors: 0
+  mode: EXCLUSIVE
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "admin"
+          password: "${readFile:/var/lib/jenkins/casc/.admin_password}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+  nodes:
+    - permanent:
+        name: "docker-agent"
+        labelString: "docker-agent"
+        numExecutors: 1 # one build at a time: 4 GiB RAM host
+        remoteFS: "/home/jenkins/workspace"
+        launcher:
+          ssh:
+            host: "${AGENT_PRIVATE_IP}"
+            port: 22
+            credentialsId: "agent-ssh-key"
+            # Private VPC, security group allows only the controller. Host keys change when the agent is recreated.
+            sshHostKeyVerificationStrategy: "nonVerifyingKeyVerificationStrategy"
+        retentionStrategy: "always"
+  globalNodeProperties:
+    - envVars:
+        env:
+          - { key: "ECR_REGISTRY", value: "${ECR_REGISTRY}" }
+          - { key: "AWS_REGION", value: "${AWS_REGION}" }
+          - { key: "AWS_DEFAULT_REGION", value: "${AWS_REGION}" }
+          - { key: "CLUSTER_NAME", value: "${CLUSTER_NAME}" }
+          - { key: "DOMAIN_NAME", value: "${DOMAIN_NAME}" }
+          - { key: "SONAR_URL", value: "${SONAR_URL}" }
+          - { key: "GIT_REPO_URL", value: "${GIT_REPO_URL}" }
+          - { key: "ALERT_EMAIL_TO", value: "${readFile:/var/lib/jenkins/casc/.alert_to}" }
+          - { key: "ECR_BACKEND_REPO", value: "multihub-backend" }
+          - { key: "ECR_FRONTEND_REPO", value: "multihub-frontend" }
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - basicSSHUserPrivateKey:
+              scope: SYSTEM
+              id: "agent-ssh-key"
+              username: "jenkins"
+              description: "controller -> agent (generated at boot)"
+              privateKeySource:
+                directEntry:
+                  privateKey: "${readFile:/var/lib/jenkins/.ssh/agent_ed25519}"
+          - usernamePassword:
+              scope: GLOBAL
+              id: "git-credentials"
+              username: "${readFile:/var/lib/jenkins/casc/.git_username}"
+              password: "${readFile:/var/lib/jenkins/casc/.git_token}"
+              description: "read repo + push branch gitops/dev (from SSM /multihub/ci/git-*; empty for a public repo)"
+
+security:
+  globalJobDslSecurityConfiguration:
+    useScriptSecurity: false # the seed job below is defined by THIS file, admin-controlled
+
+unclassified:
+  location:
+    url: "${JENKINS_PUBLIC_URL}"
+    adminAddress: "MultiHub CI <${readFile:/var/lib/jenkins/casc/.mail_user}>"
+  # Gmail SMTP with an APP PASSWORD (SSM /multihub/ci/gmail-*; empty files = mail disabled, pipeline then only logs).
+  mailer:
+    smtpHost: "smtp.gmail.com"
+    smtpPort: "465"
+    useSsl: true
+    charset: "UTF-8"
+    authentication:
+      username: "${readFile:/var/lib/jenkins/casc/.mail_user}"
+      password: "${readFile:/var/lib/jenkins/casc/.mail_password}"
+  # Metrics for Prometheus (scraped from the EKS cluster over the private address): /prometheus
+  prometheusConfiguration:
+    path: "prometheus"
+    useAuthenticatedEndpoint: false
+    defaultNamespace: "default"
+    jobAttributeName: "jenkins_job"
+    collectingMetricsPeriodInSeconds: 60
+    countSuccessfulBuilds: true
+    countUnstableBuilds: true
+    countFailedBuilds: true
+    countNotBuiltBuilds: true
+    countAbortedBuilds: true
+    fetchTestResults: true
+  globalLibraries:
+    libraries:
+      - name: "multihub-shared"
+        defaultVersion: "main"
+        implicit: false
+        allowVersionOverride: false
+        retriever:
+          modernSCM:
+            libraryPath: "groovylib"
+            scm:
+              git:
+                remote: "${GIT_REPO_URL}"
+                credentialsId: "git-credentials"
+
+jobs:
+  - script: >
+      multibranchPipelineJob('multihub') {
+        displayName('MultiHub')
+        branchSources {
+          branchSource {
+            source {
+              git {
+                id('multihub-git')
+                remote(System.getenv('GIT_REPO_URL'))
+                credentialsId('git-credentials')
+                traits {
+                  gitBranchDiscovery()
+                  headWildcardFilter {
+                    includes('*')
+                    excludes('gitops/*')
+                  }
+                }
+              }
+            }
+          }
+        }
+        factory { workflowBranchProjectFactory { scriptPath('Jenkinsfile') } }
+        orphanedItemStrategy { discardOldItems { numToKeep(15) } }
+        triggers { periodicFolderTrigger { interval('5m') } }
+      }

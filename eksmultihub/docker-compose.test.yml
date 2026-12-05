@@ -1,0 +1,233 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# SEPARATE TEST CONTAINERS — independent of the application stack in docker-compose.yml.
+# Every suite runs in its own container; the integration suite gets its OWN throw-away Postgres + Redis
+# (RAM-backed, no published ports, never the dev databases).
+#
+#   docker compose -f docker-compose.test.yml run --rm backend-unit
+#   docker compose -f docker-compose.test.yml run --rm backend-api
+#   docker compose -f docker-compose.test.yml run --rm backend-integration     # starts postgres-test + redis-test
+#   docker compose -f docker-compose.test.yml run --rm frontend-unit            # …-integration | …-api
+#   docker compose -f docker-compose.test.yml run --rm e2e                      # needs the app stack running
+#   ./scripts/test.sh all                                                       # everything + a summary table
+#
+# `run` returns the container's exit code, so a failing suite fails your shell / CI step.
+# ─────────────────────────────────────────────────────────────────────────────
+name: multihub-tests
+
+# Security / permissions model (same for every test container):
+#   * runs as a NON-ROOT user (the image's `node` user, remapped to YOUR uid/gid by scripts/test.sh via HOST_UID / HOST_GID)
+#   * node_modules / .next / dist exist ONLY inside the image — they are never mounted, so Docker can never leave root-owned
+#     folders in your checkout (that was the cause of `npm error EACCES`) and host-side `npm install`, `npm run lint`, `npm test` keep working
+#   * source folders are mounted READ-ONLY (live edits, no rebuild); the only writable mount is the reports folder
+#   * no extra privileges: all Linux capabilities dropped, no-new-privileges
+x-hardening: &hardening
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+
+x-backend: &backend
+  <<: *hardening
+  build:
+    context: ./backend
+    dockerfile: Dockerfile.test
+    args: { UID: "${HOST_UID:-1000}", GID: "${HOST_GID:-1000}" }
+  working_dir: /app
+  volumes:
+    - ./backend/src:/app/src:ro                   # live source (edit → re-run, no rebuild)
+    - ./backend/test:/app/test:ro
+    - ./backend/prisma:/app/prisma:ro
+    - ./backend/scripts:/app/scripts:ro
+    - ./backend/reports:/app/reports              # junit XML for CI (the only writable mount)
+  environment: &backend-env
+    NODE_ENV: test
+    CI: "true"
+    JEST_COVERAGE: "${JEST_COVERAGE:-false}"      # CI: true → lcov lands in backend/reports/coverage/<suite>/ (scripts/ci/sonar-scan.sh reads it)
+    DATABASE_URL: postgresql://postgres:postgres@postgres-test:5432/multihub_test
+    DIRECT_DATABASE_URL: postgresql://postgres:postgres@postgres-test:5432/multihub_test
+    TEST_DATABASE_URL: postgresql://postgres:postgres@postgres-test:5432/multihub_test
+    TEST_REDIS_HOST: redis-test
+    TEST_REDIS_PORT: "6379"
+  networks: [tests]
+
+x-frontend: &frontend
+  <<: *hardening
+  build:
+    context: ./frontend
+    dockerfile: Dockerfile.test
+    args: { UID: "${HOST_UID:-1000}", GID: "${HOST_GID:-1000}" }
+  working_dir: /app
+  volumes:
+    - ./frontend/src:/app/src:ro                  # live source (edit → re-run, no rebuild)
+    - ./frontend/reports:/app/reports             # junit XML for CI (the only writable mount)
+  environment:
+    NODE_ENV: test
+    CI: "true"
+    NEXT_TELEMETRY_DISABLED: "1"
+    JEST_COVERAGE: "${JEST_COVERAGE:-false}"      # CI: true → lcov in frontend/reports/coverage/<suite>/
+  networks: [tests]
+
+services:
+  # ── isolated infrastructure (started ONLY as a dependency of backend-integration; no published ports) ─
+  postgres-test:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: postgres, POSTGRES_PASSWORD: postgres, POSTGRES_DB: multihub_test }
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d multihub_test"]
+      interval: 2s
+      retries: 30
+    networks: [tests]
+
+  redis-test:
+    image: redis:7-alpine
+    command: redis-server --save "" --appendonly no
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 30
+    networks:
+      tests:
+        aliases: [redis]            # infra/dapr/components/pubsub.immediate.yaml points at redis:6379
+
+  # ── backend suites ────────────────────────────────────────────────────────────
+  backend-unit:
+    <<: *backend
+    command: npm run test:unit
+    profiles: [backend]
+
+  backend-api:
+    <<: *backend
+    command: npm run test:api
+    profiles: [backend]
+
+  backend-integration:
+    <<: *backend
+    command: npm run test:integration
+    depends_on:
+      postgres-test: { condition: service_healthy }
+      redis-test: { condition: service_healthy }
+    profiles: [backend]
+
+  backend-quality:                     # lint · tsc · nest build (blocking)  +  prettier · npm audit (reported, non-blocking)
+    <<: *backend
+    command: sh -c "npm run lint && npm run typecheck && npm run build && { npm run format:check || echo 'WARNING (non-blocking) - prettier found formatting differences, run npm run format'; } && { npm run security:audit || echo 'WARNING (non-blocking) - npm audit reports high-severity advisories, see npm audit'; }"
+    profiles: [quality]
+
+  # ── real-broker event suite: Dapr SDK → sidecar → Kafka + Redis Streams (profile "events") ─────────────────
+  # Mirrors production: same Dapr components (infra/dapr/components), same resiliency policy, same SDK code.
+  #   ./scripts/test.sh events            (uses `up --exit-code-from`: the sidecar must reach the test container BY SERVICE NAME,
+  #                                         and `docker compose run` does not register that DNS alias)
+  kafka-test:
+    image: apache/kafka:3.7.0
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 15s
+    networks:
+      tests:
+        aliases: [kafka]            # infra/dapr/components/pubsub.durable.yaml points at kafka:9092
+    profiles: [events]
+
+  daprd-test:
+    image: daprio/daprd:1.14.4
+    command:
+      - ./daprd
+      - --app-id=multihub-backend                  # components are scoped to this app id
+      - --app-port=3002
+      - --app-channel-address=backend-dapr-e2e     # the SDK server lives in the test container, not in this one
+      - --app-protocol=http
+      - --dapr-http-port=3500
+      - --dapr-grpc-port=50001
+      - --dapr-listen-addresses=0.0.0.0
+      - --resources-path=/components
+      - --config=/config/appconfig.yaml
+      - --log-level=info
+    volumes:
+      - ./infra/dapr/components:/components:ro
+      - ./infra/dapr/configuration:/config:ro
+    depends_on:
+      kafka-test: { condition: service_healthy }
+      redis-test: { condition: service_healthy }
+    networks: [tests]
+    profiles: [events]
+
+  backend-dapr-e2e:
+    <<: *backend
+    command: npm run test:dapr
+    environment:
+      <<: *backend-env
+      DAPR_ENABLED: "true"
+      DAPR_HOST: daprd-test
+      DAPR_HTTP_PORT: "3500"
+      DAPR_APP_PORT: "3002"
+    depends_on:
+      daprd-test: { condition: service_started }
+    profiles: [events]
+
+  # ── frontend suites ───────────────────────────────────────────────────────────
+  frontend-unit:
+    <<: *frontend
+    environment: { NODE_ENV: test, CI: "true", NEXT_TELEMETRY_DISABLED: "1", JEST_COVERAGE: "${JEST_COVERAGE:-false}", JEST_SUITE: unit }
+    command: npm run test:unit
+    profiles: [frontend]
+
+  frontend-integration:
+    <<: *frontend
+    environment: { NODE_ENV: test, CI: "true", NEXT_TELEMETRY_DISABLED: "1", JEST_COVERAGE: "${JEST_COVERAGE:-false}", JEST_SUITE: integration }
+    command: npm run test:integration
+    profiles: [frontend]
+
+  frontend-api:
+    <<: *frontend
+    environment: { NODE_ENV: test, CI: "true", NEXT_TELEMETRY_DISABLED: "1", JEST_COVERAGE: "${JEST_COVERAGE:-false}", JEST_SUITE: api }
+    command: npm run test:api
+    profiles: [frontend]
+
+  frontend-quality:                    # lint · tsc · next build (blocking)  +  prettier · npm audit (reported, non-blocking)
+    <<: *frontend
+    command: sh -c "npm run lint && npm run typecheck && npm run build && { npm run format:check || echo 'WARNING (non-blocking) - prettier found formatting differences, run npm run format'; } && { npm run security:audit || echo 'WARNING (non-blocking) - npm audit reports high-severity advisories, see npm audit'; }"
+    profiles: [quality]
+
+  # ── browser E2E against the RUNNING application stack ─────────────────────────
+  # Uses the host network so `localhost` means the same thing as in your browser (frontend on :80, Kong on :8000).
+  # Start the app first:  docker compose up --build -d
+  e2e:
+    <<: *hardening
+    build:
+      context: ./frontend/tests/e2e            # its own package + image; independent of the frontend dependencies
+      args: { UID: "${HOST_UID:-1000}", GID: "${HOST_GID:-1000}" }
+    working_dir: /e2e
+    network_mode: host
+    ipc: host                          # Chromium needs a large /dev/shm
+    init: true                         # reaps zombie browser processes (Playwright's recommendation)
+    volumes:
+      - ./frontend/tests/e2e:/e2e:ro              # live specs, read-only
+      - ./frontend/tests/e2e/artifacts:/e2e/artifacts   # HTML report, junit XML, traces/screenshots of failures (the only writable mount)
+    environment:
+      CI: "true"
+      E2E_BASE_URL: "${E2E_BASE_URL:-http://localhost}"
+      E2E_API_URL: "${E2E_API_URL:-http://localhost:8000}"
+      E2E_PASSWORD: "${E2E_PASSWORD:-Password123!}"
+      E2E_TEST_SUPPORT_TOKEN: "${E2E_TEST_SUPPORT_TOKEN:-e2e-local-dev-token}"
+    command: playwright test
+    profiles: [e2e]
+
+networks:
+  tests:
+
