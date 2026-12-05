@@ -1,0 +1,10 @@
+domain_name        = "omkishorjungshrestha.com.np"                 # the whole domain you registered; zone name servers go to the registrar
+assets_bucket_name = "multihub-assets-264013448082"
+aws_region         = "ap-southeast-2"
+# Your public IP(s) for the operator UIs (Grafana, Kafka UI, ...). Find yours: https://checkip.amazonaws.com
+# waf_managed_rules_action = "count"   # switch to "block" after reviewing sampled requests
+# apex_txt_records = ["google-site-verification=PASTE-FROM-SEARCH-CONSOLE"]   # Google sign-in domain verification (see the PDF guide)
+
+# DNSSEC is OFF here: an AWS Organizations policy denied kms:TagResource in the first test account, and .np DS support is unconfirmed.
+enable_dnssec = false   # set true (and re-apply) only if KMS is allowed in your account; publish the DS record at the registrar AFTER delegation works (PDF section 8.6)
+ops_allowed_cidrs = ["0.0.0.0/1", "128.0.0.0/1"]
