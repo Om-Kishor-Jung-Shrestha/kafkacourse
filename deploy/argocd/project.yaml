@@ -7,7 +7,7 @@ metadata:
 spec:
   description: MultiHub platform, observability and application (dev)
   sourceRepos:
-    - "__GIT_REPO_URL__"
+    - "https://github.com/Om-Kishor-Jung-Shrestha/kafkacourse.git"
   destinations:
     - { server: https://kubernetes.default.svc, namespace: multihub-dev }
     - { server: https://kubernetes.default.svc, namespace: multihub-test }

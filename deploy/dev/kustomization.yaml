@@ -7,11 +7,11 @@ resources:
   - ../../k8s/apps/base
 images:
   - name: ECR_REGISTRY/multihub-backend
-    newName: __ECR_REGISTRY__/multihub-backend
+    newName: 264013448082.dkr.ecr.ap-southeast-2.amazonaws.com/multihub-backend
     digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
   - name: ECR_REGISTRY/multihub-backend-migrate
-    newName: __ECR_REGISTRY__/multihub-backend
+    newName: 264013448082.dkr.ecr.ap-southeast-2.amazonaws.com/multihub-backend
     digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
   - name: ECR_REGISTRY/multihub-frontend
-    newName: __ECR_REGISTRY__/multihub-frontend
+    newName: 264013448082.dkr.ecr.ap-southeast-2.amazonaws.com/multihub-frontend
     digest: sha256:0000000000000000000000000000000000000000000000000000000000000000

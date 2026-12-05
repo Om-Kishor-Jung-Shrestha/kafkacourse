@@ -156,7 +156,7 @@ resource "aws_vpc_security_group_ingress_rule" "eks_api_from_agent" {
 # Prometheus (running in the cluster) scrapes the Jenkins controller's /prometheus endpoint over the private network.
 resource "aws_vpc_security_group_ingress_rule" "controller_metrics_from_eks" {
   security_group_id            = aws_security_group.jenkins_controller.id
-  description                  = "Prometheus in EKS -> Jenkins metrics"
+  description                  = "Prometheus in EKS to Jenkins metrics"
   ip_protocol                  = "tcp"
   from_port                    = 8080
   to_port                      = 8080

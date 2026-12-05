@@ -80,7 +80,7 @@ scrape_configs:
     static_configs: [{ targets: ["alertmanager:9093"], labels: { service: alertmanager } }]
 
   # Jenkins controller (Prometheus plugin, path /prometheus) over its PRIVATE address; the controller security group admits the EKS nodes
-  # on 8080 (infra/02-eks). __JENKINS_PRIVATE_IP__ is replaced by scripts/argocd/set-domain.sh (terraform output jenkins_private_ip).
+  # on 8080 (infra/02-eks). 10.20.0.197 is replaced by scripts/argocd/set-domain.sh (terraform output jenkins_private_ip).
   - job_name: jenkins
     metrics_path: /prometheus
-    static_configs: [{ targets: ["__JENKINS_PRIVATE_IP__:8080"], labels: { service: jenkins } }]
+    static_configs: [{ targets: ["10.20.0.197:8080"], labels: { service: jenkins } }]

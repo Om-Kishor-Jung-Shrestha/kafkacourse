@@ -8,7 +8,7 @@ metadata:
 spec:
   project: multihub
   source:
-    repoURL: __GIT_REPO_URL__
+    repoURL: https://github.com/Om-Kishor-Jung-Shrestha/kafkacourse.git
     targetRevision: main
     path: deploy/platform
   destination: { server: https://kubernetes.default.svc, namespace: data }

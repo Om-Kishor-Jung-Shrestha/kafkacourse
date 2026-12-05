@@ -42,7 +42,7 @@ spec:
           args:
             - --config.file=/etc/alertmanager/alertmanager.yml
             - --storage.path=/alertmanager
-            - --web.external-url=https://alertmanager.ops.__DOMAIN_NAME__
+            - --web.external-url=https://alertmanager.ops.omkishorjungshrestha.com.np
             - --cluster.listen-address=
           ports:
             - { name: http, containerPort: 9093 }

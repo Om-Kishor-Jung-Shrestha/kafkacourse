@@ -35,7 +35,7 @@ spec:
 
 ---
 # Grafana Alloy replaces Promtail: ships every pod's logs to Loki. Reads logs via the Kubernetes API (loki.source.kubernetes), so no
-# hostPath / privileged access is needed. Runs on EVERY node (tolerates all taints). Live pipeline UI: https://alloy.ops.__DOMAIN_NAME__
+# hostPath / privileged access is needed. Runs on EVERY node (tolerates all taints). Live pipeline UI: https://alloy.ops.omkishorjungshrestha.com.np
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:

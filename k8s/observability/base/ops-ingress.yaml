@@ -36,7 +36,7 @@ metadata:
 spec:
   ingressClassName: kong
   rules:
-    - host: "grafana.ops.__DOMAIN_NAME__"
+    - host: "grafana.ops.omkishorjungshrestha.com.np"
       http:
         paths:
           - { path: /, pathType: Prefix, backend: { service: { name: grafana, port: { number: 3000 } } } }
@@ -53,7 +53,7 @@ metadata:
 spec:
   ingressClassName: kong
   rules:
-    - host: "prometheus.ops.__DOMAIN_NAME__"
+    - host: "prometheus.ops.omkishorjungshrestha.com.np"
       http:
         paths:
           - { path: /, pathType: Prefix, backend: { service: { name: prometheus, port: { number: 9090 } } } }
@@ -70,7 +70,7 @@ metadata:
 spec:
   ingressClassName: kong
   rules:
-    - host: "kafka-ui.ops.__DOMAIN_NAME__"
+    - host: "kafka-ui.ops.omkishorjungshrestha.com.np"
       http:
         paths:
           - { path: /, pathType: Prefix, backend: { service: { name: kafka-ui, port: { number: 8080 } } } }
@@ -87,7 +87,7 @@ metadata:
 spec:
   ingressClassName: kong
   rules:
-    - host: "redis-insight.ops.__DOMAIN_NAME__"
+    - host: "redis-insight.ops.omkishorjungshrestha.com.np"
       http:
         paths:
           - { path: /, pathType: Prefix, backend: { service: { name: redisinsight, port: { number: 5540 } } } }
@@ -104,7 +104,7 @@ metadata:
 spec:
   ingressClassName: kong
   rules:
-    - host: "adminer.ops.__DOMAIN_NAME__"
+    - host: "adminer.ops.omkishorjungshrestha.com.np"
       http:
         paths:
           - { path: /, pathType: Prefix, backend: { service: { name: adminer, port: { number: 8080 } } } }
@@ -121,7 +121,7 @@ metadata:
 spec:
   ingressClassName: kong
   rules:
-    - host: "alloy.ops.__DOMAIN_NAME__"
+    - host: "alloy.ops.omkishorjungshrestha.com.np"
       http:
         paths:
           - { path: /, pathType: Prefix, backend: { service: { name: alloy, port: { number: 12345 } } } }
@@ -138,7 +138,7 @@ metadata:
 spec:
   ingressClassName: kong
   rules:
-    - host: "dapr.ops.__DOMAIN_NAME__"
+    - host: "dapr.ops.omkishorjungshrestha.com.np"
       http:
         paths:
           - { path: /, pathType: Prefix, backend: { service: { name: dapr-dashboard, port: { number: 8080 } } } }
@@ -155,7 +155,7 @@ metadata:
 spec:
   ingressClassName: kong
   rules:
-    - host: "alertmanager.ops.__DOMAIN_NAME__"
+    - host: "alertmanager.ops.omkishorjungshrestha.com.np"
       http:
         paths:
           - { path: /, pathType: Prefix, backend: { service: { name: alertmanager, port: { number: 9093 } } } }

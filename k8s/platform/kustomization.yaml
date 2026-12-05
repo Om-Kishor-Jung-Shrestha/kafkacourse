@@ -4,7 +4,6 @@ kind: Kustomization
 # scripts/k8s/bootstrap-secrets.sh and are not part of this tree.
 resources:
   - 00-namespaces.yaml
-  - 05-storageclass.yaml
   - 10-quotas.yaml
   - 20-postgres.yaml
   - 21-redis.yaml

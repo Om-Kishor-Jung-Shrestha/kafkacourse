@@ -2,9 +2,9 @@
 # Terraform (helm_release in namespace `kong`); this file only declares WHAT it routes. The public hostnames reach Kong through
 # CloudFront -> NLB (Layer 4) -> Kong. TLS terminates at CloudFront; the origin leg is HTTP (see docs/eks/KUBERNETES.md), so these
 # routes accept plain HTTP and must NOT redirect to HTTPS (CloudFront would loop).
-#   app.__DOMAIN_NAME__  -> frontend:3000
-#   api.__DOMAIN_NAME__  -> backend:3001   (/api, /uploads)   — /metrics and /dapr are deliberately NOT routed
-# The token __DOMAIN_NAME__ is replaced by scripts/argocd/set-domain.sh (committed once per environment).
+#   app.omkishorjungshrestha.com.np  -> frontend:3000
+#   api.omkishorjungshrestha.com.np  -> backend:3001   (/api, /uploads)   — /metrics and /dapr are deliberately NOT routed
+# The token omkishorjungshrestha.com.np is replaced by scripts/argocd/set-domain.sh (committed once per environment).
 apiVersion: configuration.konghq.com/v1
 kind: KongPlugin
 metadata:
@@ -13,7 +13,7 @@ metadata:
 plugin: cors
 config:
   origins:
-    - "https://app.__DOMAIN_NAME__"
+    - "https://app.omkishorjungshrestha.com.np"
   methods: [GET, POST, PATCH, PUT, DELETE, OPTIONS]
   headers: [Authorization, Content-Type, X-Idempotency-Key]
   exposed_headers: [Authorization, Retry-After, X-RateLimit-Limit, X-RateLimit-Remaining]
@@ -28,7 +28,7 @@ metadata:
 plugin: cors
 config:
   origins:
-    - "https://app.__DOMAIN_NAME__"
+    - "https://app.omkishorjungshrestha.com.np"
   methods: [GET, HEAD, OPTIONS]
   headers: [Range, Content-Type]
   exposed_headers: [Content-Length, Content-Range, Accept-Ranges, Content-Disposition]
@@ -65,7 +65,7 @@ metadata:
 spec:
   ingressClassName: kong
   rules:
-    - host: "app.__DOMAIN_NAME__"
+    - host: "app.omkishorjungshrestha.com.np"
       http:
         paths:
           - path: /
@@ -84,7 +84,7 @@ metadata:
 spec:
   ingressClassName: kong
   rules:
-    - host: "api.__DOMAIN_NAME__"
+    - host: "api.omkishorjungshrestha.com.np"
       http:
         paths:
           - path: /api
@@ -110,7 +110,7 @@ metadata:
 spec:
   ingressClassName: kong
   rules:
-    - host: "api.__DOMAIN_NAME__"
+    - host: "api.omkishorjungshrestha.com.np"
       http:
         paths:
           - path: /api/files

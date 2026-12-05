@@ -99,7 +99,7 @@ resource "helm_release" "dapr" {
     value = "false" # single replica per control-plane service: the practice cluster is small
   }
 
-  depends_on = [module.eks]
+  depends_on = [module.eks, kubernetes_storage_class_v1.gp3]
 }
 
 # Dapr dashboard UI: exposed at https://dapr.ops.<domain> by k8s/observability/base/ops-ingress.yaml.
