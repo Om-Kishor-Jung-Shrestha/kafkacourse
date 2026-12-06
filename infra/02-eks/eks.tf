@@ -47,6 +47,18 @@ module "eks" {
     }
   )
 
+  # The EKS control plane must reach the Dapr sidecar-injector webhook (pod port 4000); the module's default node rules do not open it.
+  node_security_group_additional_rules = {
+    ingress_cluster_4000_dapr_injector = {
+      description                   = "Control plane to Dapr sidecar injector webhook"
+      protocol                      = "tcp"
+      from_port                     = 4000
+      to_port                       = 4000
+      type                          = "ingress"
+      source_cluster_security_group = true
+    }
+  }
+
   cluster_addons = {
     coredns    = { most_recent = true }
     kube-proxy = { most_recent = true }
