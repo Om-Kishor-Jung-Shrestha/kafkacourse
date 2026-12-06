@@ -10,7 +10,7 @@ RUN --mount=type=cache,target=/root/.npm sh -c 'if [ -f package-lock.json ]; the
 
 # ── 2. build (dev dependencies, Prisma client generation, TypeScript compile) ──
 FROM node:22-bookworm-slim AS build
-RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get -y upgrade && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY package*.json ./
 RUN --mount=type=cache,target=/root/.npm sh -c 'if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi'
@@ -31,8 +31,10 @@ CMD ["node_modules/.bin/prisma", "db", "push", "--skip-generate"]
 
 # ── 3. runtime: the only stage that ships ─────────────────────────────────────
 FROM node:22-bookworm-slim AS runtime
-RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates tini \
+RUN apt-get update && apt-get -y upgrade && apt-get install -y --no-install-recommends openssl ca-certificates tini \
     && rm -rf /var/lib/apt/lists/* \
+    # npm/npx/corepack are not needed to run `node dist/main`; removing them drops npm's bundled tar/pacote/sigstore/cross-spawn findings
+    && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
     # dedicated non-root user + group (fixed ids so volume ownership is predictable)
     && groupadd --system --gid 10001 app \
     && useradd --system --uid 10001 --gid app --home-dir /app --shell /usr/sbin/nologin app \

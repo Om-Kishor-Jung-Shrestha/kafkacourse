@@ -22,7 +22,10 @@ COPY . .
 RUN npm run build
 
 FROM node:22-bookworm-slim AS runtime
-RUN groupadd --system --gid 10001 app \
+RUN apt-get update && apt-get -y upgrade && rm -rf /var/lib/apt/lists/* \
+    # `node server.js` needs no npm/npx/corepack: removing them drops npm's bundled library findings
+    && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+    && groupadd --system --gid 10001 app \
     && useradd --system --uid 10001 --gid app --home-dir /app --shell /usr/sbin/nologin app \
     && mkdir -p /app && chown app:app /app
 WORKDIR /app
