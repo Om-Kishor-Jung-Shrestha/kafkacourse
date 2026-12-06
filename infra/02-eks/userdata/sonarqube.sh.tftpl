@@ -106,14 +106,13 @@ put_ssm() { # name, file  (value goes through a 0600 file, never a command-line 
 if [ ! -f /opt/sonarqube/.initialized ]; then
   umask 077
   NEWPASS="$(head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 24)A1!"
-  printf 'login=admin\npreviousPassword=admin\npassword=%s' "$NEWPASS" > /tmp/pw.form
-  curl -fsS -u admin:admin -X POST --data @/tmp/pw.form http://localhost:9000/api/users/change_password
+  curl -fsS -u admin:admin -X POST --data-urlencode "login=admin" --data-urlencode "previousPassword=admin" --data-urlencode "password=$NEWPASS" http://localhost:9000/api/users/change_password
   printf '%s' "$NEWPASS" > /tmp/admin.pass
   curl -fsS -u "admin:$NEWPASS" -X POST --data-urlencode "name=jenkins-ci" -d "type=GLOBAL_ANALYSIS_TOKEN" http://localhost:9000/api/user_tokens/generate | jq -r .token | tr -d '\n' > /tmp/ci.token
   [ -s /tmp/ci.token ] || { echo "token generation failed"; exit 1; }
   put_ssm "$SSM_PREFIX/sonarqube/admin-password" /tmp/admin.pass
   put_ssm "$SSM_PREFIX/sonarqube/token" /tmp/ci.token
-  shred -u /tmp/pw.form /tmp/admin.pass /tmp/ci.token
+  shred -u /tmp/admin.pass /tmp/ci.token
   touch /opt/sonarqube/.initialized
   umask 022
 fi

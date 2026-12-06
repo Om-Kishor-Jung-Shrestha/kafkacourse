@@ -16,4 +16,4 @@ SONAR_TOKEN="$(aws ssm get-parameter --region "$AWS_REGION" --with-decryption --
 export SONAR_TOKEN
 log "running sonar-scanner against ${SONAR_URL} (quality gate wait enabled)"
 mkdir -p build
-sonar-scanner -Dsonar.host.url="$SONAR_URL" -Dsonar.scanner.metadataFilePath=build/sonar-report-task.txt
+sonar-scanner -Dsonar.host.url="$SONAR_URL" -Dsonar.scanner.metadataFilePath="$PWD/build/sonar-report-task.txt"
