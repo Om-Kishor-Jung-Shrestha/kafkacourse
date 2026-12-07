@@ -45,3 +45,4 @@ configMapGenerator:
     files:
       - config/dashboards/multihub-overview.json
       - config/dashboards/multihub-events.json
+      - config/dashboards/multihub-k8s-resources.json
