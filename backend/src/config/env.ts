@@ -92,8 +92,8 @@ export const env = {
 
   awsAccessKeyId: process.env.AWS_ACCESS_KEY_ID ?? '',
   awsSecretAccessKey: process.env.AWS_SECRET_ACCESS_KEY ?? '',
-  awsS3Region: process.env.AWS_S3_REGION || 'us-east-1',
-  awsS3Bucket: process.env.AWS_S3_BUCKET ?? '',
+  awsS3Region: (process.env.AWS_S3_REGION || 'us-east-1').trim(),
+  awsS3Bucket: (process.env.AWS_S3_BUCKET ?? '').trim(),
 
   // ── SMTP / Email ─────────────────────────────────────────────────────
   // SMTP_USER/SMTP_PASS are optional — MailHog (the default, Dockerized

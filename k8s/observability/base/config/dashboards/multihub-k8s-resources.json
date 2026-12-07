@@ -1,0 +1,246 @@
+{
+ "title": "MultiHub Kubernetes Resources",
+ "uid": "multihub-k8s-resources",
+ "schemaVersion": 39,
+ "version": 1,
+ "editable": true,
+ "time": {
+  "from": "now-1h",
+  "to": "now"
+ },
+ "refresh": "30s",
+ "tags": [
+  "kubernetes",
+  "resources"
+ ],
+ "templating": {
+  "list": [
+   {
+    "name": "namespace",
+    "label": "Namespace",
+    "type": "query",
+    "datasource": "Prometheus",
+    "query": "label_values(kube_pod_info, namespace)",
+    "refresh": 2,
+    "includeAll": true,
+    "multi": true,
+    "current": {
+     "text": "All",
+     "value": "$__all"
+    }
+   }
+  ]
+ },
+ "panels": [
+  {
+   "id": 1,
+   "title": "CPU by pod (cores)",
+   "type": "timeseries",
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 0
+   },
+   "datasource": "Prometheus",
+   "targets": [
+    {
+     "expr": "sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=~\"$namespace\",container!=\"\"}[2m]))",
+     "legendFormat": "{{pod}}"
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "title": "Memory by pod (working set)",
+   "type": "timeseries",
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 0
+   },
+   "datasource": "Prometheus",
+   "targets": [
+    {
+     "expr": "sum by (pod) (container_memory_working_set_bytes{namespace=~\"$namespace\",container!=\"\"})",
+     "legendFormat": "{{pod}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "bytes"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 3,
+   "title": "CPU by node (cores)",
+   "type": "timeseries",
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 8
+   },
+   "datasource": "Prometheus",
+   "targets": [
+    {
+     "expr": "sum by (node) (rate(container_cpu_usage_seconds_total{container!=\"\"}[2m]))",
+     "legendFormat": "{{node}}"
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "title": "Memory by node (working set)",
+   "type": "timeseries",
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 8
+   },
+   "datasource": "Prometheus",
+   "targets": [
+    {
+     "expr": "sum by (node) (container_memory_working_set_bytes{container!=\"\"})",
+     "legendFormat": "{{node}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "bytes"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 5,
+   "title": "Memory use vs limit (%)",
+   "type": "timeseries",
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 16
+   },
+   "datasource": "Prometheus",
+   "targets": [
+    {
+     "expr": "100 * sum by (pod,container) (container_memory_working_set_bytes{namespace=~\"$namespace\",container!=\"\"}) / on (pod,container) sum by (pod,container) (kube_pod_container_resource_limits{namespace=~\"$namespace\",resource=\"memory\"})",
+     "legendFormat": "{{pod}}/{{container}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percent"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 6,
+   "title": "CPU throttling (% of periods)",
+   "type": "timeseries",
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 16
+   },
+   "datasource": "Prometheus",
+   "targets": [
+    {
+     "expr": "100 * sum by (pod) (rate(container_cpu_cfs_throttled_periods_total{namespace=~\"$namespace\",container!=\"\"}[2m])) / sum by (pod) (rate(container_cpu_cfs_periods_total{namespace=~\"$namespace\",container!=\"\"}[2m]))",
+     "legendFormat": "{{pod}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percent"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 7,
+   "title": "CPU by namespace (cores)",
+   "type": "timeseries",
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 24
+   },
+   "datasource": "Prometheus",
+   "targets": [
+    {
+     "expr": "sum by (namespace) (rate(container_cpu_usage_seconds_total{container!=\"\"}[2m]))",
+     "legendFormat": "{{namespace}}"
+    }
+   ]
+  },
+  {
+   "id": 8,
+   "title": "Memory by namespace",
+   "type": "timeseries",
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 24
+   },
+   "datasource": "Prometheus",
+   "targets": [
+    {
+     "expr": "sum by (namespace) (container_memory_working_set_bytes{container!=\"\"})",
+     "legendFormat": "{{namespace}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "bytes"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 9,
+   "title": "Container restarts (1h)",
+   "type": "timeseries",
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 32
+   },
+   "datasource": "Prometheus",
+   "targets": [
+    {
+     "expr": "sum by (pod,container) (increase(kube_pod_container_status_restarts_total{namespace=~\"$namespace\"}[1h]))",
+     "legendFormat": "{{pod}}/{{container}}"
+    }
+   ]
+  },
+  {
+   "id": 10,
+   "title": "Pods not Running/Ready",
+   "type": "timeseries",
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 32
+   },
+   "datasource": "Prometheus",
+   "targets": [
+    {
+     "expr": "sum by (namespace,phase) (kube_pod_status_phase{namespace=~\"$namespace\",phase=~\"Pending|Failed|Unknown\"})",
+     "legendFormat": "{{namespace}} {{phase}}"
+    }
+   ]
+  }
+ ]
+}
