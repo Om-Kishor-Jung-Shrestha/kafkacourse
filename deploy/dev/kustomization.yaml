@@ -8,10 +8,10 @@ resources:
 images:
   - name: ECR_REGISTRY/multihub-backend
     newName: 264013448082.dkr.ecr.ap-southeast-2.amazonaws.com/multihub-backend
-    digest: sha256:c02b6efe00bf01b62dcfb7777acc3625f9c7e74941ddd215ce2731d8d1acd3f5
+    digest: sha256:b0716304f4b7056e33425bbcd1c5a294f13a933a56f639af59db51d88c0309c4
   - name: ECR_REGISTRY/multihub-backend-migrate
     newName: 264013448082.dkr.ecr.ap-southeast-2.amazonaws.com/multihub-backend
-    digest: sha256:f305389ab9f147ca966d4b969215dc5df2ad868aec483be909fc0c204114bdfb
+    digest: sha256:ddb208857f0f2b978eb340317c13bad89233a4faeca54b121f493b2886ac1e02
   - name: ECR_REGISTRY/multihub-frontend
     newName: 264013448082.dkr.ecr.ap-southeast-2.amazonaws.com/multihub-frontend
-    digest: sha256:24baf33f8adf4c1c27b3fbf188b351df6dbdbf307474b0c414d287dc3d946126
+    digest: sha256:b2d61e9a37916dbb613f7625b79dc68be0856ec9ed0c604bbc4e1012cd7e856a
