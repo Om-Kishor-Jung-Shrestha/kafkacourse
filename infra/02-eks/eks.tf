@@ -87,6 +87,9 @@ module "eks" {
   eks_managed_node_groups = {
     # Stateful services + observability. ONE node = deliberate single point of failure (practice cluster).
     "infra-data" = {
+      # ONE zone only (the first private subnet = ap-southeast-2a): the Kafka/Postgres/Redis EBS volumes live in one zone, and a node
+      # in the other zone can never mount them (pods stay Pending: "didn't match PersistentVolume's node affinity").
+      subnet_ids     = [module.vpc.private_subnets[0]]
       instance_types = [var.infra_node_instance_type]
       desired_size   = var.infra_node_scaling.desired
       min_size       = var.infra_node_scaling.min
